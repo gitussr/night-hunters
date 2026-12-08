@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NIGHTFANG: Getaway</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Racing+Sans+One&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; background: #05070a; overflow: hidden; font: 13px/1.5 system-ui, sans-serif; color: #cfd6e4; user-select: none; }
+  canvas { display: block; }
+  .race { font-family: "Arial Black", "Segoe UI Black", system-ui, sans-serif; letter-spacing: 0.04em; }
+  #hud, #help, #status, #sub { z-index: 2; }
+  #hud { position: fixed; right: 22px; bottom: 20px; width: 270px; padding: 14px 16px; background: rgba(4,6,10,0.66); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; }
+  #spd { font-size: 54px; line-height: 1; color: #fff; } #spd small { font-size: 13px; color: #8a93a6; margin-left: 6px; }
+  .bar { height: 8px; background: rgba(255,255,255,0.08); border-radius: 4px; overflow: hidden; margin: 3px 0 9px; }
+  .bar i { display: block; height: 100%; width: 100%; border-radius: 4px; transition: width 0.1s; }
+  .lbl { font: 700 9px/1 system-ui; letter-spacing: 0.2em; color: #8a93a6; display: flex; justify-content: space-between; }
+  #nitroBar { background: linear-gradient(90deg, #1f6bff, #34d6ff); } #hpBar { background: linear-gradient(90deg, #ff3b2b, #ffb02b 40%, #3ddc84); }
+  #bustBar { background: #ff2b2b; } #copBar { background: #6a7cff; }
+  #status { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); font-size: 18px; padding: 6px 18px; border-radius: 4px; background: rgba(4,6,10,0.6); letter-spacing: 0.25em; }
+  #status.chase { color: #fff; background: linear-gradient(90deg, rgba(30,70,255,0.75), rgba(255,30,40,0.75)); animation: pulse 0.5s infinite alternate; }
+  #status.search { color: #ffd76a; } #status.escaped { color: #3ddc84; } #status.busted { color: #ff4b3b; }
+  @keyframes pulse { from { filter: brightness(0.85); } to { filter: brightness(1.25); } }
+  #big { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column; background: radial-gradient(circle, rgba(0,0,0,0.25), rgba(0,0,0,0.75)); pointer-events: none; }
+  /* titles: Racing Sans One in brushed steel; --tint colours the glow (red BUSTED, green ESCAPED) */
+  .steel { font-family: "Racing Sans One", "Arial Black", system-ui, sans-serif; font-weight: 400; letter-spacing: 0.06em;
+    background: linear-gradient(180deg, #fbfcff 0%, #c9ced8 22%, #7d8491 46%, #3c4048 50%, #9aa1ad 56%, #e4e8ef 78%, #8b919c 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 2px 0 rgba(0,0,0,0.85)) drop-shadow(0 0 18px var(--tint, rgba(150,170,210,0.35))); }
+  .steel.hot { background-image: linear-gradient(180deg, #ffe9e6 0%, #ff8f84 22%, #c8141a 46%, #5a0508 50%, #e0302c 56%, #ffb2a8 78%, #b3181c 100%); }
+  #big h1 { margin: 0; font-size: 104px; } #big p { margin: 6px 0 0; color: #cfd6e4; letter-spacing: 0.2em; }
+  #help { position: fixed; left: 18px; bottom: 18px; font: 600 10px/1.9 system-ui; letter-spacing: 0.12em; color: rgba(200,210,235,0.65); background: rgba(4,6,10,0.5); padding: 10px 14px; border-radius: 6px; }
+  #help kbd { font: inherit; color: #dfe6ff; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18); padding: 0 5px; border-radius: 3px; }
+  #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; background: rgba(2,3,6,0.82); cursor: pointer; z-index: 5; }
+  #start h1 { margin: 0; font-size: 76px; } #start h1 span { display: inline-block; }
+  #start p { color: #9aa3b6; letter-spacing: 0.2em; }
+  #sub { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); max-width: 70vw; pointer-events: none; font: 600 14px/1.5 system-ui; color: #e8eeff; background: rgba(6,8,14,0.72); border: 1px solid rgba(255,255,255,0.12); border-left: 3px solid #2b6bff; padding: 8px 14px; border-radius: 4px; opacity: 0; transition: opacity 0.25s; }
+  #sub.on { opacity: 1; } #sub.speaker { border-left-color: #ff2b2b; } #sub b { font-size: 10px; letter-spacing: 0.18em; color: rgba(200,210,235,0.7); margin-right: 8px; }
+  #flash { position: fixed; inset: 0; pointer-events: none; background: #fff; opacity: 0; }
+  #glass, #cracks { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #flash { mix-blend-mode: screen; }
+  #dash { position: fixed; left: 0; right: 0; bottom: 0; height: 16vh; pointer-events: none; background: linear-gradient(to top, rgba(4,5,7,0.96), rgba(4,5,7,0.85) 45%, rgba(4,5,7,0)); }
+  #notice { position: fixed; left: 50%; top: 116px; transform: translateX(-50%); z-index: 2; font-size: 12px; letter-spacing: 0.3em; color: #9fb6ff; opacity: 0; transition: opacity 0.3s; pointer-events: none; }
+  #notice.on { opacity: 1; }
+  #radar { position: fixed; right: 22px; top: 18px; z-index: 2; width: 170px; height: 170px; border-radius: 50%; background: rgba(4,6,10,0.6); border: 1px solid rgba(255,255,255,0.12); }
+  #vign { position: fixed; inset: 0; pointer-events: none; box-shadow: inset 0 0 160px rgba(255,30,30,0); transition: box-shadow 0.2s; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="status" class="race">ON THE RUN</div>
+<div id="sub"></div>
+<div id="notice" class="race"></div>
+<canvas id="radar" width="170" height="170"></canvas>
+<div id="hud">
+  <div id="spd" class="race">0<small>KM/H · G1</small></div>
+  <div class="lbl"><span>NITRO · SHIFT</span><span id="nitroTxt">100%</span></div><div class="bar"><i id="nitroBar"></i></div>
+  <div class="lbl"><span>CAR</span><span id="hpTxt">100%</span></div><div class="bar"><i id="hpBar"></i></div>
+  <div class="lbl"><span id="copLbl">POLICE</span><span id="copTxt">—</span></div><div class="bar"><i id="copBar"></i></div>
+  <div class="lbl" style="margin:-4px 0 8px"><span>POLICE</span><span id="units">—</span></div>
+  <div class="lbl"><span>BUSTED</span><span id="bustTxt"></span></div><div class="bar"><i id="bustBar" style="width:0"></i></div>
+</div>
+<div id="help">
+  <kbd>W</kbd><kbd>S</kbd> GAS / BRAKE · <kbd>A</kbd><kbd>D</kbd> STEER · <kbd>SPACE</kbd> HANDBRAKE · <kbd>SHIFT</kbd> NITRO<br>
+  <kbd>H</kbd> HORN · <kbd>C</kbd> CAMERA · <kbd>M</kbd> POLICE SCANNER ON/OFF · <kbd>ENTER</kbd> RESTART<br>
+  Lose the police: get out of sight and far away. Three units hunt as a team: one rams, one flanks, one cuts you off.
+</div>
+<div id="big"><h1 id="bigT" class="steel">BUSTED</h1><p id="bigP">PRESS ENTER TO TRY AGAIN</p></div>
+<canvas id="glass"></canvas><canvas id="cracks"></canvas><div id="dash"></div>
+<div id="flash"></div><div id="vign"></div>
+<div id="start"><h1 class="steel">NIGHT<span class="steel hot">FANG</span>: GETAWAY</h1><p>YOU ARE THE ONE BEING CHASED · CLICK TO START</p></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { Car } from './car/car.js';
+import { Vehicle, INTERCEPTOR, GETAWAY, collideVehicles, collideStatic } from './car/vehicle-physics.js';
+import { PoliceAI } from './car/police-ai.js';
+import { Dispatch } from './car/police-dispatch.js';
+import { AudioBus } from './audio/audio-bus.js';
+import { CarSound } from './audio/car-sound.js';
+import { StormAmbience } from './audio/storm-ambience.js';
+import { PoliceVoice } from './audio/police-voice.js';
+import { VOICES } from './audio/police-lines.js';
+import { Cinematic } from './audio/cinematic.js';
+import { Sfx } from './audio/sfx.js';
+import { buildRefinery } from './background/refinery.js';
+import { ImpactFX } from './car/impact-fx.js';
+import { HelicopterSound } from './audio/helicopter-sound.js';
+import { HeliSearchlight } from './background/heli-searchlight.js';
+
+const $ = (id) => document.getElementById(id);
+const rand = (a, b) => a + Math.random() * (b - a);
+
+// ---------------- renderer and level: a container port at night, in a storm ----------------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0a0d12);
+scene.fog = new THREE.FogExp2(0x0a0d12, 0.0085);   // rain haze
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.3;
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 600);
+const sky = new THREE.HemisphereLight(0x6e7a94, 0x0b0b0d, 0.5); scene.add(sky);
+const moon = new THREE.DirectionalLight(0x9fb4ff, 0.35); moon.position.set(-60, 120, 40); scene.add(moon);
+
+const BOUNDS = 200;
+// the level: an oil refinery (concrete pads, asphalt roads, tank farms, columns, pipe racks, flare stack, rain)
+const level = buildRefinery(scene, { bounds: BOUNDS });
+const pillars = level.pillars;
+const impacts = new ImpactFX(scene);
+
+// ---------------- cars ----------------
+const playerCar = new Car({ paint: '#ffb000', accent: '#121212', police: false });
+scene.add(playerCar.root);
+playerCar.setLights(true);
+const player = new Vehicle(GETAWAY);
+// three police units: unit 7 (McGregor) waits near the start; units 9 and 12 patrol the roads
+// far away and are radioed in as backup once a pursuit is on
+const RD = level.roads;   // road centre lines: -175, -105, -35, 35, 105, 175
+const UNIT_SPAWN = [
+  { name: '7', x: 30, z: 26, heading: Math.PI, patrol: false },
+  { name: '9', x: RD[1], z: RD[4], heading: Math.PI / 2, patrol: true },
+  { name: '12', x: RD[4], z: RD[0], heading: Math.PI, patrol: true },
+];
+const copVehicles = UNIT_SPAWN.map(() => new Vehicle(INTERCEPTOR));
+const units = UNIT_SPAWN.map((sp, i) => {
+  const car = new Car({ paint: '#0d0e10', accent: '#d0101a' });   // the 2nd and 3rd reuse the first one's paint and decals: quick to build
+  scene.add(car.root); car.setLights(true);
+  const v = copVehicles[i];
+  const ai = new PoliceAI(v, { pillars, bounds: BOUNDS, roads: RD, others: copVehicles });
+  return { ...sp, car, v, ai, sound: null };
+});
+const dispatch = new Dispatch(units.map((u) => u.ai));
+const cop = units[0].v, copCar = units[0].car, ai = units[0].ai;   // unit 7: McGregor's car
+
+// ---------------- audio ----------------
+const bus = new AudioBus({ volume: 0.95 });
+const engine = new CarSound(bus, { volume: 0.6 }); // the player's car (kept below the bus clipper so the drone stays clean, not distorted)
+for (const u of units) u.sound = new CarSound(bus, { volume: u.name === '7' ? 0.75 : 0.6 }); // each police car: engine + siren, placed in 3D
+const copSound = units[0].sound;
+const ambience = new StormAmbience(bus, { surf: 0, wind: 1.0, rain: 1 });   // inland refinery: rain, no sea
+// police helicopter: never drawn, only heard overhead and seen through its searchlight
+const heliSnd = new HelicopterSound(bus, { volume: 1.0 });
+const searchlight = new HeliSearchlight(scene);
+const heli = { x: -260, y: 48, z: -260, vx: 0, vz: 0, active: false, orbit: 0, aimX: 0, aimZ: 0, sweep: 0, lastDist: 300, wasLocked: false };
+const police = new PoliceVoice(bus);              // the police radio, heard on your scanner
+const cine = new Cinematic(bus);
+const sfx = new Sfx(bus);
+playerCar.attachSound(engine); for (const u of units) u.car.attachSound(u.sound);
+let scannerOn = true;
+let flash = 0;
+
+// subtitles + make room for the voices
+let subTimer = 0;
+police.onLine = (line) => {
+  const sub = $('sub'); clearTimeout(subTimer);
+  sub.className = `on ${line.channel}`;
+  sub.innerHTML = `<b>${line.channel === 'radio' ? 'SCANNER · ' : ''}${VOICES[line.who].name.toUpperCase()}</b>`;
+  sub.append(line.text);
+  engine.duckEngine(true, 0.5); for (const u of units) u.sound.duckSiren(true, 0.45); ambience.duck(true, 0.5);
+};
+police.onEnd = () => {
+  if (!police.speaking) { engine.duckEngine(false); for (const u of units) u.sound.duckSiren(false); ambience.duck(false); }
+  subTimer = setTimeout(() => $('sub').classList.remove('on'), 600);
+};
+const radio = (...keys) => { if (scannerOn) police.chat(...keys); };
+
+// ---------------- game state ----------------
+let phase = 'start';            // 'start' | 'run' | 'busted' | 'escaped'
+let bust = 0, escapeT = 0, chatterT = 10, shoutT = 4, shake = 0, nitroFov = 0, heat = 0;
+
+function reset() {
+  Object.assign(player, { x: 0, z: 0, heading: Math.PI / 2, vx: 0, vz: 0, yawRate: 0, health: 1, nitro: 1, disabled: false, gear: 0 });
+  for (const u of units) {
+    Object.assign(u.v, { x: u.x, z: u.z, heading: u.heading, vx: 0, vz: 0, yawRate: 0, health: 1, nitro: 1, disabled: false, gear: 0 });
+    Object.assign(u.ai, { state: 'idle', lastSeen: null, unseen: 0, _reverse: 0, _wp: null, _blocking: false, role: 'ram', sees: false, _detourT: 0, _unsticks: 0 });
+    if (u.patrol) u.ai.patrol();
+    u.car.setBeacons('cruise'); u.sound.setSiren('off');
+  }
+  dispatch.reset();
+  // engines back on after a bust (only once the sound is running; the start button starts it the first time)
+  engine.node?.port.postMessage({ cmd: 'start' }); for (const u of units) u.sound.node?.port.postMessage({ cmd: 'start' }); heliSnd.setVolume(1.0);
+  bust = 0; escapeT = 0; chatterT = 10; shoutT = 4; heat = 0;
+  Object.assign(heli, { x: -260, z: -260, vx: 0, vz: 0, active: false }); heliSnd.stop(1);
+  crackList.length = 0; crackAt = 0.78; drops.length = 0; showCracks();
+  police.stop();
+  phase = 'run';
+  $('big').style.display = 'none';
+  setStatus('ON THE RUN', '');
+}
+const setStatus = (t, cls) => { $('status').textContent = t; $('status').className = 'race ' + cls; };
+function showBig(title, color, text) { $('bigT').textContent = title; $('bigT').style.setProperty('--tint', color + 'aa'); $('bigP').textContent = text; $('big').style.display = 'flex'; }
+
+// each unit: lights and siren for what it is doing
+for (const u of units) {
+  u.ai.onSpot = () => { u.car.setBeacons('quad'); u.sound.setSiren('wail'); };
+  u.ai.onLost = () => { u.car.setBeacons('cruise'); u.sound.setSiren('off'); };
+  u.ai.onWrecked = () => {
+    u.car.setBeacons('off'); u.sound.setSiren('off');
+    if (u.name === '7') { police.interrupt(); radio('mcgregor.crash', 'weasley.crash'); }
+    notice(`UNIT ${u.name} WRECKED`);
+  };
+}
+// the team: Weasley runs the pursuit over the radio
+dispatch.onBackup = (ai) => {
+  const u = units.find((x) => x.ai === ai);
+  u.car.setBeacons('alternate'); u.sound.setSiren('wail');
+  notice(`UNIT ${u.name} RESPONDING`);
+  if (!police.talking && dispatch.called.size === 2) radio('mcgregor.backup', 'weasley.backup');
+};
+dispatch.onPursuit = () => {
+  heat = dispatch.heat;
+  if (!heli.active) { heli.active = true; const a = Math.random() * Math.PI * 2; heli.x = player.x + Math.cos(a) * 240; heli.z = player.z + Math.sin(a) * 240; heliSnd.start(2); }
+  setStatus('PURSUIT', 'chase');
+  cine.pursuit();
+  police.interrupt();
+  radio(heat === 1 ? 'mcgregor.pursuit' : 'mcgregor.update', 'weasley.pursuit');
+  escapeT = 0;
+};
+dispatch.onLost = () => {
+  setStatus('EVADING', 'search');
+  if (dispatch.alive.length) radio('mcgregor.lost', 'weasley.lost');
+};
+// short notices under the status bar (unit responding / wrecked)
+let noticeT = 0;
+function notice(text) { const n = $('notice'); n.textContent = text; n.classList.add('on'); clearTimeout(noticeT); noticeT = setTimeout(() => n.classList.remove('on'), 2600); }
+
+// ---------------- input ----------------
+const keys = new Set();
+addEventListener('keydown', (e) => {
+  keys.add(e.code);
+  if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+  if (e.repeat) return;
+  if (e.code === 'KeyH') engine.airHorn(true);
+  if (e.code === 'KeyM') { scannerOn = !scannerOn; if (!scannerOn) police.stop(); }
+  if (e.code === 'KeyC') { camMode = CAMS[(CAMS.indexOf(camMode) + 1) % CAMS.length]; showCracks(); $('dash').style.display = camMode === 'cockpit' ? '' : 'none'; }
+  if (e.code === 'Enter' && phase !== 'start') reset();
+});
+addEventListener('keyup', (e) => { keys.delete(e.code); if (e.code === 'KeyH') engine.airHorn(false); });
+$('start').onclick = () => {
+  $('start').style.display = 'none';
+  reset();
+  playerCar.welcome();
+  // sound starts alongside; the game does not wait for it
+  bus.resume();
+  ambience.start(); police.preload();
+  ambience.startAutoThunder({ onStrike: (s) => { flash = 1.2 * s + 0.3; } });
+  engine.start(); for (const u of units) u.sound.start();
+};
+
+// ---------------- effects: tyre and engine smoke ----------------
+const smokeTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,0.6)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+const smokes = [];
+function puff(x, y, z, dark, size = 1) {
+  const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: dark ? 0x222222 : 0xbfc4cc, transparent: true, opacity: 0.5, depthWrite: false }));
+  m.position.set(x, y, z); m.scale.setScalar(size); scene.add(m);
+  smokes.push({ m, life: 1.4, size });
+  if (smokes.length > 140) { const o = smokes.shift(); o.m.removeFromParent(); o.m.material.dispose(); }
+}
+
+// ---------------- frame ----------------
+const clock = new THREE.Clock();
+const camPos = new THREE.Vector3(0, 4, -10), tmp = new THREE.Vector3(), camRight = new THREE.Vector3();
+const CAMS = ['cockpit', 'close', 'chase'];
+let camMode = 'cockpit';
+const jolt = { p: new THREE.Vector3(), v: new THREE.Vector3(), roll: 0, rollV: 0 };
+let hitFlash = 0, blurT = 0, lastVf = 0, pitch = 0, crackAt = 0.78;
+
+// ---- windscreen (cockpit view): rain drops on the glass, cracks as the car takes damage ----
+const glass = $('glass'), gctx = glass.getContext('2d');
+const cracks = $('cracks'), cctx = cracks.getContext('2d');
+const drops = [];
+function sizeOverlays() {
+  glass.width = Math.round(innerWidth / 2); glass.height = Math.round(innerHeight / 2);
+  cracks.width = innerWidth; cracks.height = innerHeight;
+}
+sizeOverlays();
+function rainOnGlass(n) {
+  for (let i = 0; i < n; i++) drops.push({ x: Math.random() * glass.width, y: Math.random() * glass.height * 0.85, r: 0.8 + Math.random() * 2.2, life: 0.6 + Math.random() * 1.6, vy: 0 });
+  if (drops.length > 220) drops.splice(0, drops.length - 220);
+}
+function drawGlass(dt) {
+  gctx.clearRect(0, 0, glass.width, glass.height);
+  if (camMode !== 'cockpit') return;
+  // new drops land all the time; at speed they streak sideways and up and off the glass
+  if (Math.random() < 0.6) rainOnGlass(1 + Math.floor(Math.random() * 2));
+  const spd = player.speed;
+  for (let i = drops.length - 1; i >= 0; i--) {
+    const d = drops[i]; d.life -= dt;
+    if (d.life <= 0) { drops.splice(i, 1); continue; }
+    const cx = glass.width / 2;
+    d.vy += (spd > 15 ? -spd * 0.5 : 18) * dt;              // fast: pushed up by the wind; slow: they slide down
+    d.y += d.vy * dt; d.x += (d.x - cx) * (spd / 400) * dt;   // and spread outward
+    // a water bead: faint body, darker rim below, tiny bright highlight above; a thin wet trail behind it
+    const a = Math.min(1, d.life);
+    if (Math.abs(d.vy) > 8) {
+      gctx.strokeStyle = `rgba(190,205,225,${0.08 * a})`; gctx.lineWidth = d.r * 0.7;
+      gctx.beginPath(); gctx.moveTo(d.x, d.y); gctx.lineTo(d.x, d.y - d.vy * 0.12); gctx.stroke();
+    }
+    gctx.fillStyle = `rgba(170,185,205,${0.12 * a})`; gctx.beginPath(); gctx.arc(d.x, d.y, d.r, 0, Math.PI * 2); gctx.fill();
+    gctx.strokeStyle = `rgba(10,12,18,${0.18 * a})`; gctx.lineWidth = 0.8; gctx.beginPath(); gctx.arc(d.x, d.y, d.r, 0.2, Math.PI - 0.2); gctx.stroke();
+    gctx.fillStyle = `rgba(255,255,255,${0.35 * a})`; gctx.fillRect(d.x - d.r * 0.35, d.y - d.r * 0.45, Math.max(0.8, d.r * 0.3), Math.max(0.8, d.r * 0.3));
+  }
+}
+const crackList = [];
+function addCrack() {
+  // a star of jagged lines from an impact point on the glass
+  const w = innerWidth, h = innerHeight;
+  const c = { x: w * (0.2 + Math.random() * 0.6), y: h * (0.12 + Math.random() * 0.5), lines: [] };
+  const arms = 7 + Math.floor(Math.random() * 6);
+  for (let i = 0; i < arms; i++) {
+    let a = (i / arms) * Math.PI * 2 + Math.random() * 0.4, x = c.x, y = c.y; const pts = [[x, y]];
+    const len = 80 + Math.random() * 260;
+    for (let d = 0; d < len; d += 18) { a += (Math.random() - 0.5) * 0.5; x += Math.cos(a) * 18; y += Math.sin(a) * 18; pts.push([x, y]); }
+    c.lines.push(pts);
+  }
+  for (let r = 18; r < 70; r += 16 + Math.random() * 14) c.lines.push(Array.from({ length: 14 }, (_, k) => { const a = (k / 13) * Math.PI * 2; const rr = r * (0.8 + Math.random() * 0.4); return [c.x + Math.cos(a) * rr, c.y + Math.sin(a) * rr]; }));
+  crackList.push(c);
+  showCracks();
+}
+function showCracks() {
+  cctx.clearRect(0, 0, cracks.width, cracks.height);
+  if (camMode !== 'cockpit') return;
+  for (const c of crackList) {
+    for (const [lw, col] of [[3, 'rgba(0,0,0,0.35)'], [1.2, 'rgba(235,240,255,0.75)']]) {
+      cctx.strokeStyle = col; cctx.lineWidth = lw;
+      for (const pts of c.lines) { cctx.beginPath(); pts.forEach(([x, y], i) => (i ? cctx.lineTo(x, y) : cctx.moveTo(x, y))); cctx.stroke(); }
+    }
+    const g = cctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, 26); g.addColorStop(0, 'rgba(255,255,255,0.5)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    cctx.fillStyle = g; cctx.fillRect(c.x - 30, c.y - 30, 60, 60);
+  }
+}
+
+function hit(res, who, dirX = 0, dirZ = 0) {
+  if (!res || res.impact < 3) return;
+  const s = Math.min(1, res.impact / 30);
+  sfx.impact(s);
+  impacts.burst(res.x, res.z, s, { dirX, dirZ });
+  // feel it: the camera is thrown away from the hit, rolls, and the screen flashes
+  const nx = player.x - res.x, nz = player.z - res.z, nl = Math.hypot(nx, nz) || 1;
+  const along = (nx * player.fx + nz * player.fz) / nl, side = (nx * -player.fz + nz * player.fx) / nl;
+  jolt.v.x += along * 9 * s; jolt.v.z += side * 9 * s; jolt.v.y += 4 * s; jolt.rollV += side * 5 * s;
+  shake = Math.max(shake, s);
+  hitFlash = Math.max(hitFlash, 0.25 + 0.6 * s);
+  if (s > 0.45) { renderer.domElement.style.filter = `blur(${(2 + 3 * s).toFixed(1)}px)`; clearTimeout(blurT); blurT = setTimeout(() => (renderer.domElement.style.filter = ''), 90 + 120 * s); }
+  if (s > 0.25 && camMode === 'cockpit') rainOnGlass(12 + 30 * s);   // water thrown up on the glass
+  if (who === 'cop' && s > 0.45 && !police.talking && Math.random() < 0.5) radio('mcgregor.update');
+}
+
+// ---- radar: police within 150 m, rotated so the car points up; roads as faint lines ----
+const radar = $('radar'), rctx = radar.getContext('2d');
+function drawRadar() {
+  const W = radar.width, C = W / 2, RANGE = 150, k = (C - 8) / RANGE;
+  rctx.clearRect(0, 0, W, W);
+  rctx.save(); rctx.beginPath(); rctx.arc(C, C, C - 2, 0, Math.PI * 2); rctx.clip();
+  // world -> radar: forward is up, right is right
+  const fx = player.fx, fz = player.fz, rx = -fz, rz = fx;
+  const P = (x, z) => { const dx = x - player.x, dz = z - player.z; return [C + (dx * rx + dz * rz) * k, C - (dx * fx + dz * fz) * k]; };
+  rctx.strokeStyle = 'rgba(160,175,210,0.18)'; rctx.lineWidth = 6 * k + 1;
+  for (const c of RD) {
+    rctx.beginPath(); rctx.moveTo(...P(c, -BOUNDS)); rctx.lineTo(...P(c, BOUNDS)); rctx.stroke();
+    rctx.beginPath(); rctx.moveTo(...P(-BOUNDS, c)); rctx.lineTo(...P(BOUNDS, c)); rctx.stroke();
+  }
+  rctx.strokeStyle = 'rgba(255,255,255,0.08)'; rctx.lineWidth = 1;
+  for (const r of [50, 100]) { rctx.beginPath(); rctx.arc(C, C, r * k, 0, Math.PI * 2); rctx.stroke(); }
+  const blink = (performance.now() / 250) % 2 < 1;
+  for (const u of units) {
+    let [x, y] = P(u.v.x, u.v.z);
+    const far = Math.hypot(x - C, y - C) > C - 8;
+    if (far) { const a = Math.atan2(y - C, x - C); x = C + Math.cos(a) * (C - 8); y = C + Math.sin(a) * (C - 8); }   // pinned to the rim
+    const st = u.ai.state;
+    rctx.fillStyle = st === 'wrecked' ? '#555' : st === 'chase' || st === 'respond' ? (blink ? '#ff3030' : '#3060ff') : '#c9d2e6';
+    rctx.beginPath(); rctx.arc(x, y, far ? 3 : 4.5, 0, Math.PI * 2); rctx.fill();
+  }
+  if (heli.active) { const [x, y] = P(heli.aimX, heli.aimZ); rctx.strokeStyle = 'rgba(190,215,255,0.6)'; rctx.beginPath(); rctx.arc(x, y, 7, 0, Math.PI * 2); rctx.stroke(); }
+  rctx.restore();
+  rctx.fillStyle = '#ffb000'; rctx.beginPath(); rctx.moveTo(C, C - 7); rctx.lineTo(C + 5, C + 5); rctx.lineTo(C - 5, C + 5); rctx.closePath(); rctx.fill();
+}
+
+function frame(dtIn, render = true) {
+  const dt = dtIn ?? Math.min(0.05, clock.getDelta());
+
+  if (phase === 'run' || phase === 'escaped') {
+    // player
+    const up = keys.has('KeyW') || keys.has('ArrowUp'), dn = keys.has('KeyS') || keys.has('ArrowDown');
+    player.input = {
+      throttle: up ? 1 : 0, brake: dn ? 1 : 0,
+      steer: ((keys.has('KeyA') || keys.has('ArrowLeft')) ? 1 : 0) - ((keys.has('KeyD') || keys.has('ArrowRight')) ? 1 : 0),
+      handbrake: keys.has('Space'), nitro: keys.has('ShiftLeft') || keys.has('ShiftRight'),
+    };
+    dispatch.update(dt, player);
+    for (const u of units) u.ai.update(dt, player);
+    player.step(dt); for (const u of units) u.v.step(dt);
+    // sparks fly the way the metal slides: along the cars' relative motion, or the car's own on a wall
+    for (const u of units) hit(collideVehicles(u.v, player), 'cop', u.v.vx - player.vx, u.v.vz - player.vz);
+    for (let i = 0; i < units.length; i++) for (let j = i + 1; j < units.length; j++) {
+      const a = units[i].v, b = units[j].v, c = collideVehicles(a, b);   // police cars bumping each other
+      if (c && c.impact > 6) { impacts.burst(c.x, c.z, Math.min(1, c.impact / 30), { dirX: a.vx - b.vx, dirZ: a.vz - b.vz }); sfx.impact(Math.min(1, c.impact / 30) * Math.max(0.2, 1 - Math.hypot(c.x - player.x, c.z - player.z) / 80)); }
+    }
+    hit(collideStatic(player, pillars, BOUNDS), 'wall', player.vx, player.vz);
+    for (const u of units) {
+      const w = collideStatic(u.v, pillars, BOUNDS);
+      if (w.impact > 6) impacts.burst(w.x, w.z, Math.min(1, w.impact / 30), { dirX: u.v.vx, dirZ: u.v.vz });
+    }
+
+    // the nearest unit that is after you (for the loudspeaker, bust and the HUD)
+    const near = dispatch.nearest(player.x, player.z, (a) => a.state === 'chase') ?? dispatch.nearest(player.x, player.z);
+    const dist = near ? Math.hypot(near.v.x - player.x, near.v.z - player.z) : Infinity;
+    // siren: wail from afar, yelp up close
+    // lights and siren follow what each unit is doing: chasing, called in, or back to searching / patrol
+    for (const u of units) {
+      const st = u.ai.state, d = Math.hypot(u.v.x - player.x, u.v.z - player.z);
+      const siren = st === 'chase' ? (d < 45 ? 'yelp' : 'wail') : st === 'respond' ? 'wail' : 'off';
+      const bar = st === 'chase' ? 'quad' : st === 'respond' ? 'alternate' : st === 'wrecked' ? 'off' : 'cruise';
+      if (u.sound.siren && u.sound.siren.mode !== siren) u.sound.setSiren(siren);
+      if (u.car.beaconMode !== bar) u.car.setBeacons(bar);
+    }
+
+    // busted: wrecked, or stopped with a police car right on you
+    if (phase === 'run') {
+      const pinned = units.some((u) => u.ai.state === 'chase' && Math.hypot(u.v.x - player.x, u.v.z - player.z) < 9) && player.speed < 4;
+      bust = player.disabled ? 1 : Math.max(0, bust + (pinned ? dt / 3 : -dt / 2));
+      if (bust >= 1) {
+        phase = 'busted'; setStatus('BUSTED', 'busted');
+        showBig('BUSTED', '#ff3b2b', 'PRESS ENTER TO TRY AGAIN');
+        cine.hit();
+        for (const u of units) { u.sound.setSiren('off'); if (u.ai.state !== 'wrecked') u.car.setBeacons('strobe'); u.sound.stop(); }
+        engine.stop();                            // all engines switched off: no more drone over the arrest
+        heliSnd.setVolume(0.45);                  // the helicopter hangs back overhead
+        police.interrupt(); police.say('speaker.arrest'); radio('mcgregor.stopped', 'weasley.clear');
+      }
+      // escaped: every unit lost you and they searched for 12 s (or every police car is wrecked)
+      const allWrecked = !dispatch.alive.length;
+      if (dispatch.state !== 'pursuit') escapeT += dt; else escapeT = 0;
+      if (heat > 0 && escapeT > (allWrecked ? 4 : 12)) {
+        phase = 'escaped'; setStatus('ESCAPED', 'escaped');
+        heli.active = false; heliSnd.stop(8);   // the helicopter gives up and flies off
+        showBig('ESCAPED', '#3ddc84', 'KEEP DRIVING, OR PRESS ENTER FOR A NEW RUN');
+        cine.resolve();
+        for (const u of units) if (u.ai.state !== 'wrecked') { u.car.setBeacons('cruise'); u.sound.setSiren('off'); u.ai.patrol(); }   // back to patrol
+        setTimeout(() => { if (phase === 'escaped') $('big').style.display = 'none'; }, 3500);
+      }
+      // radio chatter and the loudspeaker during a chase
+      if (dispatch.state === 'pursuit') {
+        chatterT -= dt; shoutT -= dt;
+        if (chatterT < 0 && !police.talking) {
+          chatterT = rand(12, 20);
+          const ex = [['mcgregor.update', 'weasley.ack'], ['weasley.update', 'mcgregor.ack'], ['mcgregor.backup', 'weasley.backup'], ['weasley.roadblock', 'mcgregor.ack']];
+          radio(...ex[Math.floor(Math.random() * ex.length)]);
+        }
+        if (shoutT < 0 && dist < 40) { shoutT = rand(6, 10); police.say(player.speed < 10 ? 'speaker.arrest' : 'speaker.pullover'); }
+      }
+    }
+    if (phase === 'escaped' && dispatch.state === 'pursuit') { phase = 'run'; $('big').style.display = 'none'; }
+  } else {
+    // busted / start: everything rolls to a stop
+    for (const v of [player, ...copVehicles]) { v.input = { throttle: 0, brake: 1, steer: 0, handbrake: false, nitro: false, reverse: false }; v.step(dt); }
+  }
+
+  // ---- move the models ----
+  for (const [v, car] of [[player, playerCar], ...units.map((u) => [u.v, u.car])]) {
+    car.root.position.set(v.x, 0, v.z); car.root.rotation.y = v.heading;
+    car.speed = v.forward; car.steer = v.steer;
+    car.root.rotation.order = 'YXZ';
+    car.root.rotation.x = Math.max(-0.06, Math.min(0.06, v.yawRate * v.forward * 0.0012));   // body leans out of corners
+    car.update(dt);
+    if (v.slip > 5 && v.speed > 8 && Math.random() < 0.6) {      // tyre smoke
+      const bx = v.x - v.fx * 1.4, bz = v.z - v.fz * 1.4;
+      puff(bx + rand(-0.6, 0.6), 0.3, bz + rand(-0.6, 0.6), false, 1.2);
+    }
+    if (v.health < 0.45 && Math.random() < (0.5 - v.health)) puff(v.x + v.fx * 1.6, 1.1, v.z + v.fz * 1.6, true, 1.4); // engine smoke
+  }
+
+  // ---- sound ----
+  engine.throttle(player.input.throttle); engine.setRpm(player.speed > 0.6 ? player.rpm : null);
+  for (const u of units) { u.sound.throttle(u.v.input.throttle); u.sound.setRpm(u.v.speed > 0.6 ? u.v.rpm : null); }
+  sfx.screech(phase === 'start' ? 0 : Math.min(1, Math.max(0, (player.slip - 4) / 10)) * Math.min(1, player.speed / 15));
+  sfx.nitro(player.boosting);
+  if (player.boosting && Math.random() < 0.25) playerCar.flames.burst(0.8, Math.random() < 0.2);
+  // each police car's sound comes from where it is, with Doppler from how fast it closes in;
+  // McGregor's loudspeaker is on unit 7
+  camRight.setFromMatrixColumn(camera.matrixWorld, 0);
+  for (const u of units) {
+    const c = u.v;
+    tmp.set(c.x - camera.position.x, 0, c.z - camera.position.z);
+    const r = Math.max(1, tmp.length());
+    const pan = tmp.dot(camRight) / r;
+    const approach = -(((c.vx - player.vx) * (c.x - player.x)) + ((c.vz - player.vz) * (c.z - player.z))) / Math.max(1, Math.hypot(c.x - player.x, c.z - player.z));
+    u.sound.setPosition({ distance: r, pan, approach });
+    if (u.name === '7') police.speakerPosition({ distance: r, pan });
+  }
+
+  // ---- effects ----
+  impacts.update(dt);
+  level.update(dt, camera, flash);
+  for (let i = smokes.length - 1; i >= 0; i--) {
+    const s = smokes[i]; s.life -= dt;
+    if (s.life <= 0) { s.m.removeFromParent(); s.m.material.dispose(); smokes.splice(i, 1); continue; }
+    s.m.position.y += dt * 1.2; s.m.scale.setScalar(s.size * (1 + (1.4 - s.life) * 2.5)); s.m.material.opacity = 0.45 * (s.life / 1.4);
+  }
+  flash *= Math.exp(-dt / 0.09);
+  sky.intensity = 0.5 + 5 * flash; $('flash').style.opacity = Math.min(0.35, flash * 0.25);
+
+  // ---- camera ----
+  // jolt: a damped spring the crashes kick (x = forward, y = up, z = right, in the car's frame)
+  jolt.v.addScaledVector(jolt.p, -170 * dt); jolt.v.multiplyScalar(Math.exp(-dt * 11)); jolt.p.addScaledVector(jolt.v, dt);
+  jolt.rollV += -150 * jolt.roll * dt; jolt.rollV *= Math.exp(-dt * 10); jolt.roll += jolt.rollV * dt;
+  shake *= Math.exp(-dt * 6);
+  const spdK = Math.min(1, player.speed / 80);
+  // weight transfer: nose dips under braking, lifts under power; body sways in corners
+  const accel = (player.forward - lastVf) / Math.max(dt, 1e-3); lastVf = player.forward;
+  pitch += (Math.max(-1, Math.min(1, -accel / 25)) - pitch) * Math.min(1, dt * 4);
+  const sway = Math.max(-1, Math.min(1, player.yawRate * player.forward / 30));
+  const rumble = (0.002 + 0.006 * spdK * spdK) * (camMode === 'cockpit' ? 1 : 0.5) + shake * 0.06;
+  const R3 = () => (Math.random() - 0.5) * 2;
+  const fwd = new THREE.Vector3(player.fx, 0, player.fz), right = new THREE.Vector3(-player.fz, 0, player.fx);
+  const base = new THREE.Vector3(player.x, 0, player.z);
+  if (camMode === 'cockpit') {
+    // driver's eye, just behind the windscreen, low over the bonnet
+    camera.position.copy(base).addScaledVector(fwd, 0.15 + jolt.p.x * 0.35).addScaledVector(right, -0.05 + jolt.p.z * 0.35 - sway * 0.04)
+      .add(new THREE.Vector3(0, 1.16 + jolt.p.y * 0.25 + pitch * 0.03, 0));
+    camera.position.add(new THREE.Vector3(R3(), R3(), R3()).multiplyScalar(rumble));
+    tmp.copy(base).addScaledVector(fwd, 40).add(new THREE.Vector3(0, 0.75 - pitch * 1.6, 0));
+    camera.lookAt(tmp);
+    camera.rotateZ(-jolt.roll * 0.12 - sway * 0.035 - playerCar.root.rotation.x * 0.8);
+  } else {
+    const far = camMode === 'chase';
+    tmp.copy(base).addScaledVector(fwd, -(far ? 7.5 + 2.5 * spdK : 4.6 + 1.2 * spdK)).add(new THREE.Vector3(0, far ? 2.6 - 0.4 * spdK : 1.55, 0));
+    camPos.lerp(tmp, Math.min(1, dt * (far ? 5 : 9)));
+    camera.position.copy(camPos).addScaledVector(fwd, jolt.p.x * 0.5).addScaledVector(right, jolt.p.z * 0.5).add(new THREE.Vector3(0, jolt.p.y * 0.4, 0));
+    camera.position.add(new THREE.Vector3(R3(), R3(), R3()).multiplyScalar(rumble * 2));
+    camera.lookAt(player.x + player.fx * (far ? 4 : 6), far ? 0.9 : 1.0, player.z + player.fz * (far ? 4 : 6));
+    camera.rotateZ(-jolt.roll * 0.08);
+  }
+  nitroFov += ((player.boosting ? 14 : 0) + spdK * 10 - nitroFov) * Math.min(1, dt * 3);
+  camera.fov = (camMode === 'cockpit' ? 68 : 62) + nitroFov + hitFlash * 6; camera.updateProjectionMatrix();
+  // screen: hit flash and damage
+  hitFlash *= Math.exp(-dt * 7);
+  $('vign').style.boxShadow = `inset 0 0 ${120 + 120 * hitFlash}px rgba(0,0,0,${0.35 + 0.4 * hitFlash}), inset 0 0 220px rgba(255,40,30,${(hitFlash * 0.6 + Math.max(0, 0.35 - player.health) * 1.2).toFixed(3)})`;
+  if (player.health < crackAt) { addCrack(); crackAt -= 0.22; }
+  drawGlass(dt);
+
+  // ---- helicopter: follows the chase from above, circling, the spotlight hunting for the player ----
+  {
+    const leaving = !heli.active;
+    let tx, tz;
+    if (leaving) { const l = Math.hypot(heli.x, heli.z) || 1; tx = heli.x + heli.x / l * 400; tz = heli.z + heli.z / l * 400; }
+    else {
+      heli.orbit += dt * 0.12;
+      const chasing = dispatch.state === 'pursuit';
+      const fx = chasing ? player.x + player.vx * 1.5 : (dispatch.lastSeen?.x ?? player.x);
+      const fz = chasing ? player.z + player.vz * 1.5 : (dispatch.lastSeen?.z ?? player.z);
+      tx = fx + Math.cos(heli.orbit) * 24; tz = fz + Math.sin(heli.orbit) * 24;
+    }
+    // fly towards the target, max ~45 m/s, smooth
+    const dx = tx - heli.x, dz = tz - heli.z, dl = Math.hypot(dx, dz) || 1;
+    const want = Math.min(45, dl * 0.8);
+    heli.vx += (dx / dl * want - heli.vx) * Math.min(1, dt * 0.9);
+    heli.vz += (dz / dl * want - heli.vz) * Math.min(1, dt * 0.9);
+    heli.x += heli.vx * dt; heli.z += heli.vz * dt;
+    // the spotlight: locked on in a chase (lagging a little), sweeping the last-seen area when searching
+    let ax, az, rate;
+    if (dispatch.state === 'pursuit' || heli.wasLocked) { ax = player.x + player.vx * 0.35 + player.fx * 4; az = player.z + player.vz * 0.35 + player.fz * 4; rate = dispatch.state === 'pursuit' ? 3 : 1.3; }   // when searching, a fast car can outrun the beam
+    else {
+      heli.sweep += dt * 0.7;
+      const cx = dispatch.lastSeen?.x ?? player.x, cz = dispatch.lastSeen?.z ?? player.z, r = 10 + 18 * (0.5 + 0.5 * Math.sin(heli.sweep * 0.37));
+      ax = cx + Math.cos(heli.sweep) * r; az = cz + Math.sin(heli.sweep * 1.3) * r; rate = 1.2;
+    }
+    heli.aimX += (ax - heli.aimX) * Math.min(1, dt * rate);
+    heli.aimZ += (az - heli.aimZ) * Math.min(1, dt * rate);
+    const inRange = Math.hypot(heli.x - player.x, heli.z - player.z) < 120;
+    searchlight.update(dt, { heli, aim: { x: heli.aimX, z: heli.aimZ }, on: heli.active && inRange && phase !== 'start', flash });
+    // caught in the light while the police are searching: they get your position
+    const lit = heli.active && searchlight.locked(player.x, player.z);
+    const searching = dispatch.state === 'search';
+    if (lit && searching) {   // the helicopter calls your position in: every searching unit drives there
+      dispatch.lastSeen = { x: player.x, z: player.z }; escapeT = 0;
+      for (const u of units) if (u.ai.state === 'search' || u.ai.state === 'respond') u.ai.respond(player.x, player.z);
+    }
+    if (lit && !heli.wasLocked && searching && !police.talking && Math.random() < 0.5) radio('weasley.update');
+    heli.wasLocked = lit;
+    // sound from where it is
+    const hd = Math.hypot(heli.x - camera.position.x, heli.y - camera.position.y, heli.z - camera.position.z);
+    camRight.set(1, 0, 0).applyQuaternion(camera.quaternion);
+    const hpan = ((heli.x - camera.position.x) * camRight.x + (heli.z - camera.position.z) * camRight.z) / Math.max(1, hd);
+    heliSnd.setPosition({ distance: hd, pan: hpan, approach: dt > 0 ? (heli.lastDist - hd) / dt : 0 });
+    heli.lastDist = hd;
+  }
+
+  // ---- HUD ----
+  $('spd').innerHTML = `${Math.round(player.speed * 3.6)}<small>KM/H · G${player.gear + 1}</small>`;
+  $('nitroBar').style.width = `${player.nitro * 100}%`; $('nitroTxt').textContent = `${Math.round(player.nitro * 100)}%`;
+  $('hpBar').style.width = `${player.health * 100}%`; $('hpTxt').textContent = `${Math.round(player.health * 100)}%`;
+  {
+    const n = dispatch.nearest(player.x, player.z, (a) => a.state === 'chase') ?? dispatch.nearest(player.x, player.z);
+    const nu = units.find((u) => u.ai === n);
+    $('copBar').style.width = `${(nu ? nu.v.health : 0) * 100}%`;
+    $('copLbl').textContent = nu ? `UNIT ${nu.name}` : 'POLICE';
+    $('copTxt').textContent = `${heli.wasLocked ? 'SPOTLIT · ' : ''}${nu ? `${nu.ai.state === 'chase' ? nu.ai.role.toUpperCase() : nu.ai.state.toUpperCase()} · ${Math.round(Math.hypot(nu.v.x - player.x, nu.v.z - player.z))} m` : 'ALL WRECKED'}`;
+    $('units').textContent = `${dispatch.chasing.length} CHASING · ${dispatch.alive.length}/${units.length} UNITS`;
+  }
+  drawRadar();
+  $('bustBar').style.width = `${bust * 100}%`;
+
+  if (render) renderer.render(scene, camera);
+}
+renderer.setAnimationLoop(() => frame());
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); sizeOverlays(); showCracks(); });
+window.__game = { player, cop, ai, units, dispatch, police, engine, copSound, bus, playerCar, copCar, reset, keys, impacts, level, heli, heliSnd, searchlight,
+  // tick: step the game by hand (for testing in a hidden tab, where frames don't run)
+  tick: (dt = 1 / 60, n = 1) => { for (let i = 0; i < n; i++) frame(dt, i === n - 1); },
+  get phase() { return phase; } };
+</script>
+</body>
+</html>

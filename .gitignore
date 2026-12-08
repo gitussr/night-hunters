@@ -1,0 +1,9 @@
+# secrets: the Sarvam API key lives here and must never be committed
+.env
+.env.*
+
+# OS / editor clutter
+Thumbs.db
+desktop.ini
+.DS_Store
+node_modules/

@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Module demo: car + car sound + storm ambience in a different level</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; background: #07090c; overflow: hidden; font: 13px/1.5 system-ui, sans-serif; color: #cfd6e4; }
+  #hud { position: fixed; left: 16px; top: 14px; background: rgba(0,0,0,0.45); padding: 10px 14px; border-radius: 8px; }
+  #hud b { color: #fff; } kbd { border: 1px solid #556; border-radius: 3px; padding: 0 4px; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="hud">
+  <b>Click</b> to start the engine · <kbd>W</kbd>/<kbd>S</kbd> gas / brake · <kbd>A</kbd>/<kbd>D</kbd> steer · <kbd>E</kbd> engine on/off · <kbd>L</kbd> light bar<br>
+  <span id="info">engine off</span>
+</div>
+<script type="module">
+// A different "level": an empty car park in a thunderstorm, no bridge, no sea.
+// It uses only the three modules: car/car.js, audio/car-sound.js, audio/storm-ambience.js.
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { Car, BEACON_MODES } from '../car/car.js';
+import { AudioBus } from '../audio/audio-bus.js';
+import { CarSound } from '../audio/car-sound.js';
+import { StormAmbience } from '../audio/storm-ambience.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0a0d12);
+scene.fog = new THREE.Fog(0x0a0d12, 30, 140);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.35;
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 500);
+const sky = new THREE.HemisphereLight(0x8090b0, 0x101010, 0.6); scene.add(sky);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.35, metalness: 0.2 }));
+ground.rotation.x = -Math.PI / 2; scene.add(ground);
+const grid = new THREE.GridHelper(400, 80, 0x3a4250, 0x262c36); grid.position.y = 0.01; scene.add(grid);
+
+// ---- the three modules ----
+const car = new Car({ paint: '#f2f2f0', accent: '#d0101a' });
+scene.add(car.root);
+const bus = new AudioBus({ volume: 0.9 });
+const engine = new CarSound(bus);
+car.attachSound(engine);
+const ambience = new StormAmbience(bus, { surf: 0, wind: 1.2 });          // inland: no surf
+let flash = 0;
+bus.unlockOnGesture(() => {
+  ambience.start();
+  ambience.startAutoThunder({ onStrike: (strength) => { flash = 1.5 * strength + 0.4; } });
+});
+
+// ---- a toy driving model (your game would use its own physics) ----
+const keys = new Set();
+addEventListener('keydown', (e) => { keys.add(e.code); if (e.code === 'KeyL') car.setBeacons(BEACON_MODES[(BEACON_MODES.indexOf(car.beaconMode) + 1) % BEACON_MODES.length]); if (e.code === 'KeyE') engine.running ? engine.stop() : (engine.start(), car.welcome()); });
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('pointerdown', () => { if (!engine.running) { engine.start(); car.welcome(); } });
+const GEARS = [3.1, 2.1, 1.55, 1.2, 0.97, 0.8, 0.66], FINAL = 3.6, TYRE_R = 0.3575;
+let speed = 0, heading = 0, gear = 0;
+const pos = new THREE.Vector3();
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(0.05, clock.getDelta());
+  const gas = engine.running && keys.has('KeyW') ? 1 : 0, brake = keys.has('KeyS');
+  const steerIn = (keys.has('KeyA') ? 1 : 0) - (keys.has('KeyD') ? 1 : 0);
+  // gearbox: wheel speed -> engine rpm, shift up at 7 800 rpm, down below 3 500
+  const wheelRpm = (speed / (2 * Math.PI * TYRE_R)) * 60;
+  let rpm = wheelRpm * GEARS[gear] * FINAL;
+  if (rpm > 7800 && gear < GEARS.length - 1) gear++;
+  if (rpm < 3500 && gear > 0) gear--;
+  rpm = wheelRpm * GEARS[gear] * FINAL;
+  const accel = gas * 11 * (GEARS[gear] / GEARS[0]) ** 0.6 - (brake ? 14 : 0) - 0.0035 * speed * speed - 0.4;
+  speed = Math.max(0, speed + accel * dt);
+  engine.throttle(gas);
+  engine.setRpm(speed > 0.5 ? rpm : null);                              // parked: free-rev
+  car.speed = speed;
+  car.steer += (steerIn * 0.45 - car.steer) * Math.min(1, dt * 8);
+  heading += (speed * Math.tan(car.steer) / 2.662) * dt;
+  pos.x += Math.cos(heading) * speed * dt; pos.z -= Math.sin(heading) * speed * dt;
+  car.root.position.copy(pos); car.root.rotation.y = heading;
+  car.update(dt);
+
+  // lightning flash from the ambience's own thunder schedule
+  flash *= Math.exp(-dt / 0.08);
+  sky.intensity = 0.6 + 4 * flash;
+  // chase camera
+  const back = new THREE.Vector3(-Math.cos(heading), 0, Math.sin(heading));
+  camera.position.lerp(pos.clone().addScaledVector(back, 8).add(new THREE.Vector3(0, 2.6, 0)), Math.min(1, dt * 4));
+  camera.lookAt(pos.x, 0.8, pos.z);
+  document.getElementById('info').textContent =
+    `${engine.state} · ${Math.round(engine.rpm)} rpm · gear ${gear + 1} · ${Math.round(speed * 3.6)} km/h · lights ${car.beaconMode}`;
+  renderer.render(scene, camera);
+});
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+window.__demo = { car, engine, ambience, bus };
+</script>
+</body>
+</html>

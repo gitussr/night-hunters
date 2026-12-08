@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NIGHTFANG — Pursuit Interceptor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Racing+Sans+One&display=swap" rel="stylesheet">
+<style>
+  :root { --blue: #1f6bff; --cyan: #34d6ff; --red: #ff2b2b; --glass: rgba(9, 11, 16, 0.88); --line: rgba(120, 160, 255, 0.18); }
+  html, body { margin: 0; height: 100%; background: #0b1016; overflow: hidden; }
+  canvas { display: block; }
+  .race { font-family: 'Racing Sans One', 'Arial Black', sans-serif; font-weight: 400; letter-spacing: 0.04em; }
+  /* ---------- brand + specs ---------- */
+  #brand { position: fixed; left: 22px; top: 16px; pointer-events: none; user-select: none; }
+  #brand .name { font-size: 46px; line-height: 0.95; color: #f4f7ff; font-style: italic;
+    text-shadow: 3px 3px 0 var(--blue); }
+  #brand .name span { color: var(--red); text-shadow: 3px 3px 0 #0b0d12; }
+  #brand .sub { margin-top: 6px; font: 600 10px/1 system-ui, sans-serif; letter-spacing: 0.32em; color: #9aa6c0; }
+  #brand .sub b { color: var(--blue); }
+  #specs { position: fixed; left: 22px; top: 96px; pointer-events: none;
+    background: var(--glass); color: #c9d2e6; padding: 10px 14px 10px 12px;
+    clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+    font: 10.5px/1.65 system-ui, sans-serif; letter-spacing: 0.05em; border-left: 3px solid var(--blue); }
+  #specs table { border-collapse: collapse; } #specs td { padding: 0 12px 0 0; }
+  #specs tr:first-child td { color: #6f7a94; font-size: 9px; letter-spacing: 0.2em; text-transform: uppercase; }
+  #specs .ok { color: #3dff9a; } #specs .off { color: var(--red); }
+  /* ---------- console ---------- */
+  #console { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); user-select: none;
+    display: flex; align-items: flex-end; gap: 10px; color: #e9eefc; width: max-content; }
+  #console > .pod, #console button { flex-shrink: 0; white-space: nowrap; }
+  .pod { background: linear-gradient(180deg, rgba(22,26,36,0.94), var(--glass)); box-shadow: 0 14px 36px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.07);
+    border: 1px solid var(--line); position: relative; }
+  .pod::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+    background: repeating-linear-gradient(45deg, rgba(255,255,255,0.018) 0 2px, transparent 2px 5px); }
+  #left, #right { display: flex; gap: 10px; align-items: center; padding: 0 22px; height: 92px; box-sizing: border-box; }
+  #left { clip-path: polygon(18px 0, 100% 0, 100% 100%, 0 100%); padding-left: 30px; }
+  #right { clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 100%, 0 100%); padding-right: 30px; }
+  #center { width: 300px; height: 204px; overflow: visible; border-radius: 150px 150px 14px 14px; padding-top: 8px; box-sizing: border-box; }
+  /* shift lights */
+  #shift { position: absolute; top: -16px; left: 50%; transform: translateX(-50%); display: flex; gap: 5px; padding: 5px 9px;
+    background: #07080b; border-radius: 9px; border: 1px solid var(--line); z-index: 2; }
+  #shift i { width: 11px; height: 11px; border-radius: 50%; background: #1a1d25; display: block; transition: background 0.04s, box-shadow 0.04s; }
+  #shift i.g { background: #19ff77; box-shadow: 0 0 8px #19ff77; } #shift i.y { background: #ffd21a; box-shadow: 0 0 8px #ffd21a; }
+  #shift i.r { background: var(--red); box-shadow: 0 0 9px var(--red); } #shift i.b { background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
+  /* tach */
+  #tach { position: absolute; left: 0; top: 12px; width: 300px; height: 190px; }
+  #tach .tick { stroke: #59627a; stroke-width: 2; } #tach .tick.major { stroke: #dfe6ff; stroke-width: 3; }
+  #tach .tick.red { stroke: var(--red); }
+  #tach text { fill: #aeb8d6; font-family: 'Racing Sans One', sans-serif; font-size: 15px; text-anchor: middle; dominant-baseline: middle; }
+  #tach text.red { fill: var(--red); }
+  #arcFill { filter: drop-shadow(0 0 6px rgba(52,214,255,0.8)); transition: stroke 0.1s; }
+  #readout { position: absolute; left: 0; right: 0; top: 74px; text-align: center; pointer-events: none; }
+  #rpmNum { font-size: 52px; line-height: 1; color: #fff; text-shadow: 0 0 14px rgba(52,214,255,0.55); font-variant-numeric: tabular-nums; }
+  #rpmLbl { font: 600 9px system-ui; letter-spacing: 0.4em; color: #7f8bab; margin-top: 2px; }
+  #state { margin-top: 8px; display: inline-block; font-size: 13px; padding: 2px 12px; color: #0b0d12; background: #6b7591;
+    clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
+  #state.running { background: #19ff77; } #state.cranking { background: #ffd21a; } #state.stopping { background: #ff8a1a; }
+  #lim { position: absolute; left: 0; right: 0; top: 52px; text-align: center; font-size: 15px; color: var(--red); opacity: 0;
+    text-shadow: 0 0 10px var(--red); letter-spacing: 0.25em; }
+  #boost { position: absolute; left: 30px; right: 30px; bottom: 10px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: #9fb0d8; }
+  #boostBar { flex: 1; height: 8px; display: grid; grid-template-columns: repeat(18, 1fr); gap: 2px; }
+  #boostBar i { background: #1b1f2a; transform: skewX(-20deg); }
+  #boostBar i.on { background: var(--cyan); box-shadow: 0 0 6px var(--cyan); }
+  #boostTxt { width: 52px; text-align: right; color: #fff; font-variant-numeric: tabular-nums; }
+  /* buttons */
+  .btn { font-family: 'Racing Sans One', sans-serif; font-size: 15px; letter-spacing: 0.06em; color: #fff; cursor: pointer;
+    background: linear-gradient(180deg, #232836, #141821); border: 1px solid #343b4f; padding: 0 16px; height: 50px;
+    clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); position: relative; transition: transform 0.05s; }
+  .btn small { display: block; font: 600 8px system-ui; letter-spacing: 0.25em; color: #8a95b3; margin-top: 2px; }
+  .btn:hover { background: linear-gradient(180deg, #2c3346, #181c27); }
+  .btn:active, .btn.held { transform: translateY(1px); }
+  .btn.held { background: linear-gradient(180deg, var(--blue), #1240b0); border-color: var(--cyan); }
+  .btn.active-blue { background: linear-gradient(180deg, #1f6bff, #0f3aa8); }
+  .btn.active-red { background: linear-gradient(180deg, #ff2b2b, #a50f0f); }
+  .btn.flash { animation: flash 0.45s steps(2) infinite; }
+  @keyframes flash { 0% { background: linear-gradient(180deg, #1f6bff, #0f3aa8); } 50% { background: linear-gradient(180deg, #ff2b2b, #a50f0f); } }
+  /* perfect circle: fixed square box that never flexes; outer rings fit inside the pod with even margin */
+  #btnStart { flex: 0 0 68px; width: 68px; height: 68px; aspect-ratio: 1; box-sizing: border-box; border-radius: 50%;
+    clip-path: none; padding: 0; margin: 0 8px 0 2px; font-size: 15px; line-height: 1; color: #c9d2e6; cursor: pointer;
+    background: radial-gradient(circle at 50% 35%, #232836, #0c0e14 70%); border: 3px solid #4a5168;
+    box-shadow: 0 0 0 4px #0b0d12, 0 0 0 5px #3a3f50; transition: box-shadow 0.25s, border-color 0.25s, color 0.25s; }
+  /* engine on: electric-blue glow (inner + outer), gently pulsing */
+  #btnStart.on { color: #fff; border-color: #2a8bff; background: radial-gradient(circle at 50% 35%, #0f3a7a, #04101f 72%);
+    box-shadow: 0 0 0 4px #0b0d12, 0 0 0 5px #2a8bff, 0 0 16px 3px rgba(30,107,255,0.85), 0 0 34px 8px rgba(30,140,255,0.45), inset 0 0 14px rgba(60,160,255,0.6);
+    text-shadow: 0 0 8px #4fb0ff; animation: startGlow 1.6s ease-in-out infinite; }
+  @keyframes startGlow { 50% { box-shadow: 0 0 0 4px #0b0d12, 0 0 0 5px #5ab0ff, 0 0 22px 5px rgba(30,107,255,1), 0 0 46px 12px rgba(30,140,255,0.55), inset 0 0 18px rgba(60,160,255,0.8); } }
+  #btnRev { height: 62px; padding: 0 22px; font-size: 18px; }
+  .fader { display: flex; flex-direction: column; gap: 6px; font-family: 'Racing Sans One', sans-serif; font-size: 11px; color: #8a95b3; letter-spacing: 0.08em; }
+  .fader input { -webkit-appearance: none; appearance: none; width: 92px; height: 6px; background: linear-gradient(90deg, var(--blue), var(--cyan)); transform: skewX(-20deg); outline: none; cursor: pointer; }
+  .fader input::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 18px; background: #fff; border: 2px solid #0b0d12; box-shadow: 0 0 8px var(--cyan); }
+  .fader input::-moz-range-thumb { width: 12px; height: 18px; background: #fff; border: 2px solid #0b0d12; border-radius: 0; }
+  #keys { position: fixed; left: 22px; top: 300px; pointer-events: none; font: 600 9px/1.8 system-ui; letter-spacing: 0.18em; color: rgba(200,210,235,0.6); text-align: left; }
+  #sub { position: fixed; left: 50%; top: 26px; transform: translateX(-50%); max-width: 70vw; pointer-events: none; font: 600 14px/1.5 system-ui; letter-spacing: 0.02em; color: #e8eeff; background: rgba(6,8,14,0.72); border: 1px solid rgba(255,255,255,0.12); border-left: 3px solid #2b6bff; padding: 8px 14px; border-radius: 4px; opacity: 0; transition: opacity 0.25s; }
+  #sub.on { opacity: 1; } #sub.speaker { border-left-color: #ff2b2b; } #sub.cabin { border-left-color: #ffb02b; } #sub b { font-size: 10px; letter-spacing: 0.18em; color: rgba(200,210,235,0.7); margin-right: 8px; }
+  #keys kbd { font: inherit; color: #dfe6ff; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18); padding: 0 5px; border-radius: 3px; }
+  @media (max-width: 1100px) { #console { transform: translateX(-50%) scale(0.78); transform-origin: 50% 100%; } #specs { display: none; } }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="brand"><div class="name race">NIGHT<span>FANG</span></div><div class="sub">PURSUIT INTERCEPTOR · <b>UNIT 07</b></div></div>
+<div id="specs"></div>
+<div id="console">
+  <div id="left" class="pod">
+    <button id="btnStart" class="race">START<br><span style="font-size:10px">ENGINE</span></button>
+    <button id="btnRev" class="btn">REV<small>HOLD · SPACE</small></button>
+    <button id="btnShow" class="btn">REV SHOW<small>DEMO</small></button>
+    <button id="btnDriveBy" class="btn">DRIVE-BY<small>DOPPLER · B</small></button>
+  </div>
+  <div id="center" class="pod">
+    <div id="shift"></div>
+    <svg id="tach" viewBox="0 0 300 190"></svg>
+    <div id="lim" class="race">LIMITER</div>
+    <div id="readout"><div id="rpmNum" class="race">0</div><div id="rpmLbl">RPM</div><div id="state" class="race">OFF</div></div>
+    <div id="boost" class="race"><span>BOOST</span><div id="boostBar"></div><span id="boostTxt">0.0 bar</span></div>
+  </div>
+  <div id="right" class="pod">
+    <button id="btnSiren" class="btn">SIREN<small>OFF · S</small></button>
+    <button id="btnBeacon" class="btn">LIGHTS<small>OFF · L</small></button>
+    <button id="btnHorn" class="btn">HORN<small>HOLD · H</small></button>
+    <button id="btnRadio" class="btn">RADIO<small>CHATTER · R</small></button>
+    <button id="btnSpeaker" class="btn">SPEAKER<small>McGREGOR · V</small></button>
+    <button id="btnChat" class="btn">PATROL<small>CHIT-CHAT · C</small></button>
+    <button id="btnAtmos" class="btn active-red">STORM<small>ON · A</small></button>
+    <label class="fader">POPS &amp; BANGS<input id="pops" type="range" min="0" max="1" step="0.01" value="0.85"></label>
+    <label class="fader">VOLUME<input id="vol" type="range" min="0" max="1.6" step="0.01" value="1"></label>
+  </div>
+</div>
+<div id="sub"></div>
+<div id="keys">ORBIT <kbd>DRAG</kbd> · ZOOM <kbd>SCROLL</kbd> · PAN <kbd>RIGHT-DRAG</kbd></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import GUI from 'three/addons/libs/lil-gui.module.min.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { Car, BEACON_MODES } from './car/car.js';
+import { buildStormScene } from './background/koenigsegg-scene.js';
+import { AudioBus } from './audio/audio-bus.js';
+import { CarSound, SIREN_MODES } from './audio/car-sound.js';
+import { StormAmbience } from './audio/storm-ambience.js';
+import { PoliceVoice } from './audio/police-voice.js';
+import { VOICES, SCENES } from './audio/police-lines.js';
+import { Cinematic } from './audio/cinematic.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.85;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, window.innerWidth / window.innerHeight, 0.1, 2000);
+camera.position.set(5.4, 1.35, 3.6);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0.55, 0);
+controls.enableDamping = true;
+controls.minDistance = 3;
+controls.maxDistance = 22;
+controls.maxPolarAngle = Math.PI * 0.49;
+controls.autoRotateSpeed = 0.6;
+
+// storm night on the bridge (sky, ocean, deck, guardrails, lamps, lightning)
+const storm = buildStormScene(renderer, scene, camera);
+
+
+const params = { paint: '#0d0e10', accent: '#d0101a', lights: true, autoRotate: false };
+const car = new Car({ paint: params.paint, accent: params.accent });
+scene.add(car.root);
+const model = car.model;
+
+// Official One:1 dimensions (specs folder) vs. what the model measures
+const SPEC = {
+  length: ['Length', 4500], width: ['Width', 2060], height: ['Height', 1150],
+  wheelbase: ['Wheelbase', 2662], frontTrack: ['Front track', 1700], rearTrack: ['Rear track', 1650],
+  frontOverhang: ['Front overhang', 944], rearOverhang: ['Rear overhang', 900],
+};
+const dims = model.measure();
+console.table(Object.fromEntries(Object.entries(SPEC).map(([k, [n, v]]) => [n, { spec: v, model: dims[k] }])));
+document.getElementById('specs').innerHTML = '<table><tr><td></td><td>spec</td><td>model</td></tr>' +
+  Object.entries(SPEC).map(([k, [n, v]]) => {
+    const ok = Math.abs(dims[k] - v) <= 15;
+    return `<tr><td>${n}</td><td>${v} mm</td><td class="${ok ? 'ok' : 'off'}">${dims[k]} mm</td></tr>`;
+  }).join('') + '<tr><td>Tyres</td><td colspan="2">265/35 R19 · 345/30 R20</td></tr></table>';
+window.__dims = dims;
+
+// ---- exhaust flames, engine sound, bloom ----
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+// Mirror-sharp clear-coat highlights from strong lights can overflow the half-float
+// buffer (Inf); the bloom blur then spreads them as black blocks. Clamp first.
+composer.addPass(new ShaderPass({
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+    void main() { vec4 c = texture2D(tDiffuse, vUv);
+      if (!(c.r == c.r) || !(c.g == c.g) || !(c.b == c.b)) c = vec4(0.0);
+      gl_FragColor = vec4(min(c.rgb, vec3(48.0)), 1.0); }`,
+}));
+const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.55, 0.35, 6.0);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+const bus = new AudioBus();
+const audio = new CarSound(bus);
+const ambience = new StormAmbience(bus);
+const police = new PoliceVoice(bus);   // AI police voice (Sarvam TTS clips in audio/voice/)
+const cine = new Cinematic(bus);       // movie stingers for the start and end of a chase
+car.attachSound(audio);
+// thunder rolls in after the flash (sound travels ≈ 343 m/s); wind + surf start on the first interaction
+let atmosOn = true;   // STORM button: wind, surf and thunder sound on/off
+storm.onThunder = (delay, strength) => { if (atmosOn) ambience.thunder(delay, strength); };
+bus.unlockOnGesture(() => { audio.init(); if (atmosOn) ambience.start(); police.preload(); });
+const $ = (id) => document.getElementById(id);
+const btnStart = $('btnStart'), btnRev = $('btnRev');
+btnStart.onclick = async () => {
+  if (audio.state === 'off' || audio.state === 'stopping') {
+    await audio.start(); model.welcome();
+    setTimeout(() => police.chat('mcgregor.shift', 'weasley.shift'), 1800);
+    btnStart.classList.add('on'); btnStart.innerHTML = 'STOP<br><span style="font-size:10px">ENGINE</span>';
+  } else {
+    audio.stop(); btnStart.classList.remove('on'); btnStart.innerHTML = 'START<br><span style="font-size:10px">ENGINE</span>';
+  }
+};
+const press = (v) => { audio.throttle(v); btnRev.classList.toggle('held', v > 0); };
+btnRev.addEventListener('pointerdown', (e) => { e.preventDefault(); press(1); });
+for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) btnRev.addEventListener(ev, () => press(0));
+// siren cycles OFF → WAIL → YELP → PHASER → HI-LO; switching the siren on also lights the bar
+const SIREN = SIREN_MODES;
+// lights cycle OFF → CRUISE → QUAD → ALTERNATE → SWEEP → STROBE
+let sirenIdx = 0;
+const setBeacon = (mode) => {
+  car.setBeacons(mode);
+  const m = car.beaconMode;
+  $('btnBeacon').classList.toggle('flash', m !== 'off' && m !== 'cruise');
+  $('btnBeacon').classList.toggle('held', m === 'cruise');
+  $('btnBeacon').innerHTML = `LIGHTS<small>${m.toUpperCase()} · L</small>`;
+};
+const cycleBeacon = () => setBeacon(BEACON_MODES[(BEACON_MODES.indexOf(car.beaconMode) + 1) % BEACON_MODES.length]);
+const cycleSiren = () => {
+  sirenIdx = (sirenIdx + 1) % SIREN.length;
+  const m = SIREN[sirenIdx];
+  audio.setSiren(m);
+  $('btnSiren').classList.toggle('active-red', m !== 'off');
+  $('btnSiren').innerHTML = `SIREN<small>${m.toUpperCase()} · S</small>`;
+  if (m !== 'off' && (car.beaconMode === 'off' || car.beaconMode === 'cruise')) setBeacon('quad');
+  // a chase starts or ends (not when switching yelp -> phaser): a movie stinger, and the
+  // radio drops whatever it was doing. Mid chit-chat, McGregor and Khabib react first.
+  if (sirenIdx === 1) {
+    cine.pursuit();
+    const wasChatting = !!police.scene;
+    police.interrupt();
+    if (wasChatting) setTimeout(() => police.chat('mcgregor.interrupt', 'khabib.interrupt', 'weasley.pursuit'), 150);
+    else setTimeout(() => police.chat('mcgregor.pursuit', 'weasley.pursuit'), 900);
+  }
+  if (m === 'off') {
+    cine.resolve();
+    police.interrupt();
+    setTimeout(() => police.chat('mcgregor.stopped', 'weasley.clear', ...(Math.random() < 0.5 ? ['weasley.reward'] : [])), 500);
+  }
+  patrolIdle = 0;
+};
+// subtitles for the police voice
+let subTimer = 0;
+const BTN = { radio: $('btnRadio'), speaker: $('btnSpeaker'), cabin: $('btnChat') };
+police.onLine = (line) => {
+  const sub = $('sub'); clearTimeout(subTimer);
+  sub.className = `on ${line.channel}`;
+  sub.innerHTML = `<b>${VOICES[line.who].name.toUpperCase()}</b>`;
+  audio.duckSiren(true); audio.duckEngine(true); ambience.duck(true);   // everything else steps back while anyone talks
+  sub.append(line.text);
+  BTN[line.channel].classList.add('held');
+};
+police.onEnd = (line) => {
+  BTN[line.channel].classList.remove('held');
+  if (!police.speaking) { audio.duckSiren(false); audio.duckEngine(false); ambience.duck(false); }
+  subTimer = setTimeout(() => $('sub').classList.remove('on'), 600);
+};
+const toggleAtmos = () => {
+  atmosOn = !atmosOn;
+  if (atmosOn) ambience.start(1.5); else ambience.stop(1.5);
+  $('btnAtmos').classList.toggle('active-red', atmosOn);
+  $('btnAtmos').innerHTML = `STORM<small>${atmosOn ? 'ON' : 'OFF'} · A</small>`;
+};
+$('btnAtmos').onclick = toggleAtmos;
+// R / RADIO: a random radio exchange between McGregor and Weasley
+const EXCHANGES = [
+  ['weasley.update', 'mcgregor.ack'], ['mcgregor.update', 'weasley.ack'], ['weasley.chatter'],
+  ['weasley.check', 'mcgregor.status'], ['mcgregor.backup', 'weasley.backup'], ['weasley.roadblock', 'mcgregor.ack'],
+  ['mcgregor.lost', 'weasley.lost'], ['weasley.speeding', 'mcgregor.ack'], ['mcgregor.crash', 'weasley.crash'],
+];
+let lastEx = -1;
+const radioChat = () => {
+  let i; do i = Math.floor(Math.random() * EXCHANGES.length); while (i === lastEx);
+  lastEx = i; police.chat(...EXCHANGES[i]);
+};
+$('btnRadio').onclick = radioChat;
+// C / PATROL: McGregor and Khabib chit-chat in the car. It also starts by itself
+// after a quiet stretch on patrol (engine running, siren off, nobody talking).
+let patrolIdle = 0, patrolWait = 25, lastScene = '';
+const patrolChat = () => {
+  const pool = SCENES.filter((s) => s !== lastScene);
+  const name = pool[Math.floor(Math.random() * pool.length)];
+  if (police.playScene(name)) lastScene = name;
+  patrolIdle = 0;
+};
+$('btnChat').onclick = patrolChat;
+setInterval(() => {
+  if (audio.state !== 'running' || sirenIdx !== 0 || police.speaking) { patrolIdle = 0; return; }
+  if (++patrolIdle >= patrolWait) { patrolChat(); patrolWait = 30 + Math.random() * 30; }
+}, 1000);
+$('btnSpeaker').onclick = () => police.say('speaker');
+$('btnSiren').onclick = cycleSiren;
+$('btnBeacon').onclick = cycleBeacon;
+const horn = (on) => { audio.airHorn(on); $('btnHorn').classList.toggle('held', on); };
+$('btnHorn').addEventListener('pointerdown', (e) => { e.preventDefault(); horn(true); });
+for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) $('btnHorn').addEventListener(ev, () => horn(false));
+const revKeys = new Set(['Space', 'KeyW', 'ArrowUp']);
+window.addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+  if (revKeys.has(e.code)) { e.preventDefault(); press(1); }
+  if (e.code === 'KeyS') cycleSiren();
+  if (e.code === 'KeyL') cycleBeacon();
+  if (e.code === 'KeyH') horn(true);
+  if (e.code === 'KeyR') radioChat();
+  if (e.code === 'KeyV') police.say('speaker');
+  if (e.code === 'KeyC') patrolChat();
+  if (e.code === 'KeyB') driveBy();
+  if (e.code === 'KeyA') toggleAtmos();
+});
+window.addEventListener('keyup', (e) => { if (revKeys.has(e.code)) press(0); if (e.code === 'KeyH') horn(false); });
+$('btnShow').onclick = () => audio.revShow();
+// B / DRIVE-BY: hear the car race past you at 160 km/h: it comes from the left, the
+// siren drops in pitch as it passes (Doppler) and fades away to the right.
+let driveByOn = false;
+const driveBy = async () => {
+  if (driveByOn) return;
+  driveByOn = true; $('btnDriveBy').classList.add('held');
+  await audio.init();
+  const sirenWas = audio.siren.mode;
+  if (sirenWas === 'off') audio.setSiren('wail');
+  const v = 44, side = 7, x0 = -170, dur = (2 * -x0) / v;
+  const t0 = performance.now();
+  await new Promise((done) => {
+    const step = () => {
+      const t = (performance.now() - t0) / 1000;
+      const x = x0 + v * t, r = Math.hypot(x, side);
+      audio.setPosition({ distance: r, pan: (x / r) * 0.9, approach: (-x * v) / r });
+      if (t < dur) requestAnimationFrame(step); else done();
+    };
+    step();
+  });
+  audio.setPosition({});
+  if (sirenWas === 'off') audio.setSiren('off');
+  driveByOn = false; $('btnDriveBy').classList.remove('held');
+};
+$('btnDriveBy').onclick = driveBy;
+$('pops').oninput = (e) => audio.setPops(+e.target.value);
+$('vol').oninput = (e) => bus.setVolume(+e.target.value);
+
+// ---- tachometer: 240° sweep, 0–9 ×1000 rpm, red from 8 250 ----
+const tach = $('tach'), NS = 'http://www.w3.org/2000/svg', CX = 150, CY = 112, RA = 100;
+const A0 = 150, SWEEP = 240, RMAX = 9000;
+const ang = (r) => ((A0 + (r / RMAX) * SWEEP) * Math.PI) / 180;
+const pt = (r, rad) => [CX + Math.cos(ang(r)) * rad, CY + Math.sin(ang(r)) * rad];
+const arcPath = (r0, r1, rad) => { const [x0, y0] = pt(r0, rad), [x1, y1] = pt(r1, rad); const big = ((r1 - r0) / RMAX) * SWEEP > 180 ? 1 : 0; return `M${x0} ${y0} A${rad} ${rad} 0 ${big} 1 ${x1} ${y1}`; };
+const el = (n, a) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); tach.appendChild(e); return e; };
+tach.innerHTML = `<defs><linearGradient id="tg" x1="0" x2="1"><stop offset="0" stop-color="#1f6bff"/><stop offset="0.7" stop-color="#34d6ff"/><stop offset="1" stop-color="#ff2b2b"/></linearGradient></defs>`;
+el('path', { d: arcPath(0, RMAX, RA), fill: 'none', stroke: '#161a24', 'stroke-width': 14 });
+el('path', { d: arcPath(8250, RMAX, RA), fill: 'none', stroke: 'rgba(255,43,43,0.45)', 'stroke-width': 14 });
+const arcFill = el('path', { id: 'arcFill', d: arcPath(0, RMAX, RA), fill: 'none', stroke: 'url(#tg)', 'stroke-width': 14, pathLength: 100, 'stroke-dasharray': '0 100' });
+for (let r = 0; r <= RMAX; r += 250) {
+  const major = r % 1000 === 0, [x0, y0] = pt(r, RA - 12), [x1, y1] = pt(r, RA - (major ? 24 : 17));
+  el('line', { x1: x0, y1: y0, x2: x1, y2: y1, class: `tick${major ? ' major' : ''}${r >= 8250 ? ' red' : ''}` });
+  if (major) { const [tx, ty] = pt(r, RA - 36); const t = el('text', { x: tx, y: ty, class: r >= 8000 ? 'red' : '' }); t.textContent = r / 1000; }
+}
+const needle = el('line', { x1: CX, y1: CY, x2: CX, y2: CY - 80, stroke: '#ff2b2b', 'stroke-width': 4, 'stroke-linecap': 'round', style: 'filter: drop-shadow(0 0 4px #ff2b2b)' });
+const shiftEl = $('shift'); const SH = 10; const shiftLeds = Array.from({ length: SH }, () => shiftEl.appendChild(document.createElement('i')));
+const boostEl = $('boostBar'); const boostSegs = Array.from({ length: 18 }, () => boostEl.appendChild(document.createElement('i')));
+
+const gui = new GUI({ title: 'NIGHTFANG' });
+const repaint = () => model.setColors(params.paint, params.accent);
+gui.add(params, 'paint', { 'Midnight Black': '#0d0e10', 'Arctic White': '#f2f2f0', 'Moon Silver': '#b9bcc1', 'Racing Blue': '#1f4fa8' }).name('body').onChange(repaint);
+gui.add(params, 'accent', { Red: '#d0101a', Orange: '#f06010', Yellow: '#f2c200', Teal: '#00a3a3' }).onChange(repaint);
+gui.add(params, 'lights').onChange((v) => model.setLights(v));
+params.drl = '#1e6bff';
+gui.add(params, 'drl', { 'Electric Blue': '#1e6bff', Red: '#ff1a10', 'Ice White': '#cfe6ff', Amber: '#ff8a00' }).name('DRL colour').onChange((v) => model.setDRLColor(v));
+params.wigwag = 'auto';
+gui.add(params, 'wigwag', { 'auto (with flashing lights)': 'auto', on: true, off: false }).name('wig-wag lamps').onChange((v) => car.setWigWag(v === 'true' ? true : v === 'false' ? false : v));
+gui.add(bloom, 'strength', 0, 2, 0.01).name('glow');
+gui.add(params, 'autoRotate').name('auto rotate');
+gui.add(renderer, 'toneMappingExposure', 0.4, 2, 0.01).name('exposure');
+if (window.innerWidth < 700) gui.close();
+
+const clock = new THREE.Clock();
+let shown = 0;
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(0.05, clock.getDelta());
+  controls.autoRotate = params.autoRotate;
+  controls.update();
+  car.update(dt);
+  storm.update(dt);
+  const rpm = audio.rpm, t = clock.elapsedTime;
+  // tachometer
+  shown += (rpm - shown) * Math.min(1, dt * 25);
+  const f = Math.min(1, shown / RMAX);
+  $('rpmNum').textContent = Math.round(shown / 10) * 10;
+  arcFill.setAttribute('stroke-dasharray', `${(f * 100).toFixed(2)} 100`);
+  const rr = Math.min(RMAX, shown), [nx, ny] = pt(rr, RA - 8), [mx, my] = pt(rr, RA - 44);
+  needle.setAttribute('x1', mx); needle.setAttribute('y1', my); needle.setAttribute('x2', nx); needle.setAttribute('y2', ny);
+  // shift lights: 5 500 → 8 000 rpm, all flash blue on the limiter
+  const lit = Math.max(0, Math.min(SH, Math.floor(((shown - 5500) / 2500) * SH)));
+  const blink = audio.cut && Math.floor(t * 12) % 2 === 0;
+  shiftLeds.forEach((d, i) => { d.className = audio.cut ? (blink ? 'b' : '') : i < lit ? (i < 4 ? 'g' : i < 7 ? 'y' : 'r') : ''; });
+  const bs = Math.round(audio.boost * boostSegs.length);
+  boostSegs.forEach((d, i) => d.classList.toggle('on', i < bs));
+  $('boostTxt').textContent = `${(audio.boost * 1.8).toFixed(1)} bar`;
+  $('lim').style.opacity = audio.cut ? (blink ? 1 : 0.35) : 0;
+  const st = $('state'); st.textContent = audio.state.toUpperCase(); st.className = `race ${audio.state}`;
+  composer.render();
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
+});
+window.__fx = { police, cine, car, flames: car.flames, audio, ambience, bus, model, bloom, scene, storm };
+window.__view = (x, y, z, tx = 0, ty = 0.5, tz = 0) => { controls.target.set(tx, ty, tz); camera.position.set(x, y, z); controls.update(); };
+</script>
+</body>
+</html>

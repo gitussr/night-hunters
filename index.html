@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Arcane Aura — Three.js PBR + Bloom</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; }
+  #hud {
+    position: fixed; left: 18px; bottom: 16px; pointer-events: none;
+    color: rgba(255, 180, 110, 0.6); font: 12px/1.5 system-ui, sans-serif;
+    letter-spacing: 0.12em; text-transform: uppercase;
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="hud">Drag to orbit · Scroll to zoom</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import GUI from 'three/addons/libs/lil-gui.module.min.js';
+
+/* ------------------------------------------------------------------ *
+ * Renderer / scene / camera
+ * ------------------------------------------------------------------ */
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;   // applied by OutputPass
+renderer.toneMappingExposure = 1.0;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x020103);
+scene.fog = new THREE.FogExp2(0x050208, 0.05);
+
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(0, 0.5, 6.4);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.autoRotate = true;
+controls.autoRotateSpeed = 0.35;
+controls.minDistance = 3;
+controls.maxDistance = 14;
+
+/* ------------------------------------------------------------------ *
+ * Environment map — a custom HDR "studio" baked through PMREM.
+ * Bright emissive strips give the glossy surface crisp reflections.
+ * ------------------------------------------------------------------ */
+function buildEnvScene() {
+  const s = new THREE.Scene();
+  s.add(new THREE.Mesh(
+    new THREE.SphereGeometry(20, 32, 16),
+    new THREE.MeshBasicMaterial({ color: 0x06030a, side: THREE.BackSide })
+  ));
+  const panel = (rgb, hdr, pos, scale) => {
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(...rgb).multiplyScalar(hdr),
+        side: THREE.DoubleSide,
+      })
+    );
+    m.position.set(...pos);
+    m.scale.set(...scale);
+    m.lookAt(0, 0, 0);
+    s.add(m);
+  };
+  panel([1.0, 0.85, 0.6], 14, [3, 5, 9], [3.5, 3.5, 1]);   // key softbox
+  panel([1.0, 0.55, 0.15], 7, [0, 9, 2], [12, 1.0, 1]);    // overhead strip
+  panel([1.0, 0.35, 0.06], 5, [-9, 1, -3], [1.6, 11, 1]);  // warm side strip
+  panel([0.35, 0.6, 1.0], 2.5, [9, 1, -1], [1.2, 9, 1]);   // cool rim strip
+  panel([1.0, 0.6, 0.25], 3, [0, -9, 0], [6, 6, 1]);       // floor bounce
+  return s;
+}
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(buildEnvScene(), 0.02).texture;
+pmrem.dispose();
+
+/* ------------------------------------------------------------------ *
+ * Lights — small, intense sources for sharp specular highlights
+ * ------------------------------------------------------------------ */
+const keyLight = new THREE.PointLight(0xffa04a, 40, 0, 2);
+scene.add(keyLight);
+const rimLight = new THREE.DirectionalLight(0x8fb4ff, 1.2);
+rimLight.position.set(-4, 3, -5);
+scene.add(rimLight);
+
+/* ------------------------------------------------------------------ *
+ * Shared GLSL noise
+ * ------------------------------------------------------------------ */
+const NOISE_GLSL = /* glsl */`
+  float arc_hash(vec3 p) {
+    p = fract(p * 0.3183099 + 0.1);
+    p *= 17.0;
+    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+  }
+  float arc_noise(vec3 x) {
+    vec3 i = floor(x);
+    vec3 f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(mix(arc_hash(i + vec3(0,0,0)), arc_hash(i + vec3(1,0,0)), f.x),
+          mix(arc_hash(i + vec3(0,1,0)), arc_hash(i + vec3(1,1,0)), f.x), f.y),
+      mix(mix(arc_hash(i + vec3(0,0,1)), arc_hash(i + vec3(1,0,1)), f.x),
+          mix(arc_hash(i + vec3(0,1,1)), arc_hash(i + vec3(1,1,1)), f.x), f.y),
+      f.z);
+  }
+  float arc_fbm(vec3 p) {
+    float a = 0.5, s = 0.0;
+    for (int i = 0; i < 5; i++) { s += a * arc_noise(p); p = p * 2.03 + 0.17; a *= 0.5; }
+    return s;
+  }
+`;
+
+/* ------------------------------------------------------------------ *
+ * Core orb — MeshPhysicalMaterial (PBR) with an injected fragment stage.
+ * Dense, obsidian-like base: dark albedo, high metalness, near-zero
+ * roughness, full clearcoat → mirror-sharp highlights + env reflections.
+ * The injected code adds inner glow, energy veins and travelling pulses
+ * into totalEmissiveRadiance as HDR (>1) values so bloom picks them up.
+ * ------------------------------------------------------------------ */
+const energyUniforms = {
+  uTime:          { value: 0 },
+  uGlowColor:     { value: new THREE.Color(1.0, 0.42, 0.06) },
+  uHotColor:      { value: new THREE.Color(1.0, 0.86, 0.45) },
+  uGlowIntensity: { value: 3.0 },
+  uPulseSpeed:    { value: 1.4 },
+  uPulseStrength: { value: 2.6 },
+};
+
+const coreMaterial = new THREE.MeshPhysicalMaterial({
+  color: 0x0a0503,
+  metalness: 0.85,
+  roughness: 0.05,
+  clearcoat: 1.0,
+  clearcoatRoughness: 0.01,
+  ior: 1.9,
+  specularIntensity: 1.0,
+  envMapIntensity: 1.8,
+});
+
+coreMaterial.onBeforeCompile = (shader) => {
+  Object.assign(shader.uniforms, energyUniforms);
+
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position;');
+
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>
+      uniform float uTime;
+      uniform vec3  uGlowColor;
+      uniform vec3  uHotColor;
+      uniform float uGlowIntensity;
+      uniform float uPulseSpeed;
+      uniform float uPulseStrength;
+      varying vec3  vObjPos;
+      ${NOISE_GLSL}
+    `)
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      {
+        vec3  vDir  = normalize(vViewPosition);
+        float ndv   = clamp(dot(normal, vDir), 0.0, 1.0);
+        float fres  = pow(1.0 - ndv, 3.0);          // rim glow
+        float depth = pow(ndv, 2.0);                // light from deep inside
+
+        float t  = uTime * uPulseSpeed;
+        vec3  p  = normalize(vObjPos);
+
+        // Heartbeat: a double-thump envelope
+        float beatPhase = fract(t * 0.5);
+        float beat = exp(-pow((beatPhase - 0.10) * 18.0, 2.0))
+                   + 0.6 * exp(-pow((beatPhase - 0.26) * 18.0, 2.0));
+
+        // Flowing energy veins (ridged fbm, domain-warped over time)
+        vec3  q     = p * 2.4 + vec3(0.0, -t * 0.35, t * 0.2);
+        float warp  = arc_fbm(q + arc_fbm(q * 0.7 + t * 0.1));
+        float veins = 1.0 - abs(warp * 2.0 - 1.0);
+        veins = pow(veins, 9.0);
+
+        // Pulses that travel from a slowly precessing pole across the orb
+        vec3  axis  = normalize(vec3(sin(t * 0.21), 1.0, cos(t * 0.17)));
+        float ang   = acos(clamp(dot(p, axis), -1.0, 1.0));
+        float wave  = pow(0.5 + 0.5 * sin(ang * 5.0 - t * 3.2), 14.0);
+
+        // Fine sparkle in the veins
+        float sparkle = pow(arc_noise(p * 40.0 + t * 2.0), 12.0) * 6.0;
+
+        vec3 glow = vec3(0.0);
+        glow += uGlowColor * depth * (0.35 + 0.9 * beat);
+        glow += mix(uGlowColor, uHotColor, veins) * veins * (1.2 + 1.5 * beat + uPulseStrength * wave);
+        glow += uHotColor  * wave * veins * uPulseStrength;
+        glow += uHotColor  * sparkle * veins;
+        glow += uGlowColor * fres * (0.8 + 0.6 * beat);
+
+        totalEmissiveRadiance += glow * uGlowIntensity;
+      }
+    `);
+};
+
+const core = new THREE.Mesh(new THREE.SphereGeometry(1, 192, 192), coreMaterial);
+scene.add(core);
+
+/* ------------------------------------------------------------------ *
+ * Aura shell — back-faced additive Fresnel halo around the orb
+ * ------------------------------------------------------------------ */
+const auraMaterial = new THREE.ShaderMaterial({
+  uniforms: {
+    uTime: energyUniforms.uTime,
+    uColor: energyUniforms.uGlowColor,
+    uIntensity: { value: 2.2 },
+  },
+  vertexShader: /* glsl */`
+    varying vec3 vN;
+    varying vec3 vV;
+    varying vec3 vP;
+    void main() {
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      vN = normalize(normalMatrix * normal);
+      vV = normalize(-mv.xyz);
+      vP = position;
+      gl_Position = projectionMatrix * mv;
+    }
+  `,
+  fragmentShader: /* glsl */`
+    uniform float uTime;
+    uniform vec3  uColor;
+    uniform float uIntensity;
+    varying vec3 vN;
+    varying vec3 vV;
+    varying vec3 vP;
+    ${NOISE_GLSL}
+    void main() {
+      float d = clamp(-dot(normalize(vN), normalize(vV)), 0.0, 1.0);
+      float halo = pow(d, 3.0);
+      float flick = 0.7 + 0.6 * arc_fbm(normalize(vP) * 3.0 + vec3(0.0, -uTime * 0.8, 0.0));
+      gl_FragColor = vec4(uColor * uIntensity * flick, halo);
+    }
+  `,
+  side: THREE.BackSide,
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+});
+const aura = new THREE.Mesh(new THREE.SphereGeometry(1.45, 96, 96), auraMaterial);
+scene.add(aura);
+
+/* ------------------------------------------------------------------ *
+ * Arcane sigils — procedural mandala shader on planes (HDR, additive)
+ * ------------------------------------------------------------------ */
+const SIGIL_FRAG = /* glsl */`
+  #define PI  3.14159265359
+  #define TAU 6.28318530718
+  uniform float uTime;
+  uniform vec3  uColor;
+  uniform float uIntensity;
+  uniform float uSeed;
+  uniform float uSpin;
+  varying vec2  vUv;
+
+  float hash1(float n) { return fract(sin(n * 127.1 + uSeed * 311.7) * 43758.5453); }
+  float ring(float r, float radius, float w, float aa) {
+    return smoothstep(w + aa, w, abs(r - radius));
+  }
+  vec2 rot(vec2 p, float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c) * p; }
+  float square(vec2 p, float halfSide, float w, float aa) {
+    float d = max(abs(p.x), abs(p.y)) - halfSide;
+    return smoothstep(w + aa, w, abs(d));
+  }
+
+  void main() {
+    vec2  p  = vUv * 2.0 - 1.0;
+    float r  = length(p);
+    if (r > 1.0) discard;
+    float a  = atan(p.y, p.x);
+    float aa = fwidth(r) * 1.5;
+
+    float spinA = uTime * uSpin;
+    float spinB = -uTime * uSpin * 1.6;
+
+    float c = 0.0;
+
+    // Outer double rim
+    c += ring(r, 0.965, 0.006, aa);
+    c += ring(r, 0.905, 0.004, aa);
+
+    // Tick marks between the rims
+    float ta   = (a + spinA) / TAU * 96.0;
+    float tk   = abs(fract(ta) - 0.5);
+    float tkAA = aa * 96.0 / (TAU * max(r, 0.01));
+    float major = step(0.5, fract(floor(ta) / 4.0 + 0.01) ) ;
+    c += step(0.912, r) * step(r, 0.958) * smoothstep(0.42 + tkAA, 0.42, 0.5 - tk) * (0.55 + 0.45 * major);
+
+    // Runic band (procedural glyph segments)
+    float ga   = (a + spinB) / TAU * 28.0;
+    float gi   = floor(ga);
+    float gf   = fract(ga);
+    float h1 = hash1(gi), h2 = hash1(gi + 17.0), h3 = hash1(gi + 41.0);
+    float inSeg = smoothstep(0.08, 0.12, gf) * smoothstep(0.92, 0.88, gf);
+    float gr = 0.70 + 0.14 * h1;
+    c += inSeg * ring(r, gr, 0.005, aa) * step(0.25, h2);
+    c += inSeg * ring(r, 0.70 + 0.14 * h3, 0.004, aa) * step(0.55, h1);
+    float bar = smoothstep(0.05 + tkAA * 0.3, 0.05, abs(gf - 0.5)) * step(0.68, r) * step(r, 0.86);
+    c += bar * step(0.5, h3);
+    float dotGlyph = smoothstep(0.022 + aa, 0.022, length(vec2((gf - 0.5) * TAU * r / 28.0, r - 0.78)));
+    c += dotGlyph * step(h2, 0.45);
+    c += ring(r, 0.665, 0.004, aa) + ring(r, 0.875, 0.004, aa);
+
+    // Inner geometry: rotating octagram (two squares) + inscribed circles
+    vec2 pr = rot(p, spinA * 0.7);
+    c += square(pr, 0.43, 0.005, aa);
+    c += square(rot(pr, PI * 0.25), 0.43, 0.005, aa);
+    c += ring(r, 0.608, 0.005, aa);
+    c += ring(r, 0.43, 0.004, aa);
+
+    // Innermost triangle pair + core ring
+    vec2 pt = rot(p, spinB * 0.5);
+    float tri = 0.0;
+    for (int i = 0; i < 3; i++) {
+      float ang = float(i) * TAU / 3.0;
+      vec2 n = vec2(cos(ang), sin(ang));
+      tri = max(tri, smoothstep(0.004 + aa, 0.004, abs(dot(pt, n) - 0.215)) * step(r, 0.43));
+      tri = max(tri, smoothstep(0.004 + aa, 0.004, abs(dot(pt, -n) - 0.215)) * step(r, 0.43));
+    }
+    c += tri * 0.8;
+    c += ring(r, 0.2, 0.006, aa);
+
+    c = clamp(c, 0.0, 1.0);
+
+    // Energy sweep racing around the sigil + shimmer
+    float sweep = pow(0.5 + 0.5 * cos(a - uTime * 2.4 + uSeed * 6.0), 10.0);
+    float shimmer = 0.85 + 0.15 * sin(uTime * 13.0 + r * 40.0 + uSeed * 9.0);
+    float edgeFade = smoothstep(1.0, 0.94, r);
+
+    vec3 col = uColor * uIntensity * shimmer * (1.0 + 2.5 * sweep);
+    gl_FragColor = vec4(col, c * edgeFade);
+  }
+`;
+
+const SIGIL_VERT = /* glsl */`
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+function makeSigil({ size, seed, spin, intensity, color }) {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: energyUniforms.uTime,
+      uColor: { value: color },
+      uIntensity: { value: intensity },
+      uSeed: { value: seed },
+      uSpin: { value: spin },
+    },
+    vertexShader: SIGIL_VERT,
+    fragmentShader: SIGIL_FRAG,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
+  return mesh;
+}
+
+const sigilColor = new THREE.Color(1.0, 0.45, 0.08);
+const backSigil = makeSigil({ size: 6.2, seed: 1.0, spin: 0.25, intensity: 3.2, color: sigilColor });
+scene.add(backSigil);
+
+const gyroA = makeSigil({ size: 3.4, seed: 2.7, spin: 0.6, intensity: 2.6, color: sigilColor });
+const gyroB = makeSigil({ size: 2.9, seed: 5.3, spin: -0.8, intensity: 2.6, color: sigilColor });
+const gyroPivotA = new THREE.Group();
+const gyroPivotB = new THREE.Group();
+gyroPivotA.add(gyroA);
+gyroPivotB.add(gyroB);
+gyroA.rotation.x = Math.PI / 2;
+gyroB.rotation.y = Math.PI / 2;
+scene.add(gyroPivotA, gyroPivotB);
+
+/* ------------------------------------------------------------------ *
+ * Ember particle system — GPU-animated, additive, HDR
+ * ------------------------------------------------------------------ */
+const EMBER_COUNT = 3000;
+const emberGeo = new THREE.BufferGeometry();
+emberGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(EMBER_COUNT * 3), 3));
+const rand = new Float32Array(EMBER_COUNT * 4);
+for (let i = 0; i < rand.length; i++) rand[i] = Math.random();
+emberGeo.setAttribute('aRand', new THREE.BufferAttribute(rand, 4));
+emberGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 12);
+
+const emberUniforms = {
+  uTime: energyUniforms.uTime,
+  uSize: { value: 70.0 },
+  uPixelRatio: { value: renderer.getPixelRatio() },
+  uHeight: { value: 9.0 },
+  uIntensity: { value: 3.5 },
+};
+
+const emberMaterial = new THREE.ShaderMaterial({
+  uniforms: emberUniforms,
+  vertexShader: /* glsl */`
+    uniform float uTime;
+    uniform float uSize;
+    uniform float uPixelRatio;
+    uniform float uHeight;
+    attribute vec4 aRand;
+    varying float vLife;
+    varying float vFlick;
+    varying float vFade;
+    void main() {
+      float speed  = 0.25 + aRand.x * 0.7;
+      float life   = fract(aRand.y + uTime * speed / uHeight);
+      float y      = -uHeight * 0.45 + life * uHeight;
+      float dir    = aRand.z > 0.5 ? 1.0 : -1.0;
+      float radius = (0.9 + pow(aRand.z, 0.7) * 4.2) * (0.75 + 0.5 * life);
+      float ang    = aRand.w * 6.2831853 + dir * uTime * (0.12 + aRand.x * 0.3) + life * 2.5;
+      vec3 pos = vec3(cos(ang) * radius, y, sin(ang) * radius);
+      pos.x += sin(uTime * 1.3 + aRand.y * 23.0) * 0.18;
+      pos.z += cos(uTime * 1.1 + aRand.x * 19.0) * 0.18;
+      pos.y += sin(uTime * 2.0 + aRand.w * 31.0) * 0.06;
+
+      vec4 mv = modelViewMatrix * vec4(pos, 1.0);
+      gl_Position = projectionMatrix * mv;
+
+      vFade  = smoothstep(0.0, 0.12, life) * (1.0 - smoothstep(0.65, 1.0, life));
+      vLife  = life;
+      vFlick = 0.55 + 0.45 * sin(uTime * (7.0 + aRand.w * 12.0) + aRand.y * 50.0);
+      float sz = mix(0.25, 1.0, pow(aRand.x, 2.0));
+      gl_PointSize = uSize * sz * uPixelRatio * (0.4 + 0.6 * vFade) / -mv.z;
+    }
+  `,
+  fragmentShader: /* glsl */`
+    uniform float uIntensity;
+    varying float vLife;
+    varying float vFlick;
+    varying float vFade;
+    void main() {
+      vec2  c = gl_PointCoord - 0.5;
+      float d = length(c);
+      if (d > 0.5) discard;
+      float core = pow(smoothstep(0.5, 0.0, d), 2.4);
+      vec3 hot  = vec3(1.0, 0.88, 0.55);
+      vec3 cool = vec3(1.0, 0.25, 0.03);
+      vec3 col  = mix(hot, cool, smoothstep(0.0, 0.9, vLife));
+      gl_FragColor = vec4(col * uIntensity * vFlick, core * vFade);
+    }
+  `,
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+});
+const embers = new THREE.Points(emberGeo, emberMaterial);
+scene.add(embers);
+
+/* ------------------------------------------------------------------ *
+ * Post-processing — HDR render → strong bloom (high threshold) → tone map
+ * Only HDR emissive (> threshold) blooms, so the glossy body stays crisp
+ * while the energy, sigils and embers bleed light heavily.
+ * ------------------------------------------------------------------ */
+const composer = new EffectComposer(renderer);   // HalfFloat targets by default
+composer.addPass(new RenderPass(scene, camera));
+
+const bloomPass = new UnrealBloomPass(
+  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  2.4,   // strength — significant light bleed
+  0.9,   // radius   — wide, soft falloff
+  0.85   // threshold — high: only hot pixels bloom
+);
+composer.addPass(bloomPass);
+composer.addPass(new OutputPass());
+
+/* ------------------------------------------------------------------ *
+ * GUI
+ * ------------------------------------------------------------------ */
+const params = {
+  glowColor: '#' + energyUniforms.uGlowColor.value.getHexString(),
+  sigilColor: '#' + sigilColor.getHexString(),
+};
+const gui = new GUI({ title: 'Arcane Controls' });
+const fBloom = gui.addFolder('Bloom');
+fBloom.add(bloomPass, 'strength', 0, 5, 0.01);
+fBloom.add(bloomPass, 'radius', 0, 1.5, 0.01);
+fBloom.add(bloomPass, 'threshold', 0, 2, 0.01);
+fBloom.add(renderer, 'toneMappingExposure', 0.2, 2.5, 0.01).name('exposure');
+const fEnergy = gui.addFolder('Energy');
+fEnergy.add(energyUniforms.uGlowIntensity, 'value', 0, 8, 0.01).name('inner glow');
+fEnergy.add(energyUniforms.uPulseSpeed, 'value', 0, 5, 0.01).name('pulse speed');
+fEnergy.add(energyUniforms.uPulseStrength, 'value', 0, 8, 0.01).name('pulse strength');
+fEnergy.addColor(params, 'glowColor').name('glow color')
+  .onChange((v) => energyUniforms.uGlowColor.value.set(v));
+fEnergy.addColor(params, 'sigilColor').name('sigil color')
+  .onChange((v) => sigilColor.set(v));
+const fSurface = gui.addFolder('Surface (PBR)');
+fSurface.add(coreMaterial, 'roughness', 0, 1, 0.001);
+fSurface.add(coreMaterial, 'metalness', 0, 1, 0.001);
+fSurface.add(coreMaterial, 'clearcoatRoughness', 0, 1, 0.001);
+fSurface.add(coreMaterial, 'envMapIntensity', 0, 4, 0.01);
+const fEmbers = gui.addFolder('Embers');
+fEmbers.add(emberUniforms.uIntensity, 'value', 0, 10, 0.01).name('intensity');
+fEmbers.add(emberUniforms.uSize, 'value', 10, 200, 1).name('size');
+if (window.innerWidth < 700) gui.close();
+
+/* ------------------------------------------------------------------ *
+ * Animation loop
+ * ------------------------------------------------------------------ */
+const clock = new THREE.Clock();
+const camDir = new THREE.Vector3();
+
+function animate() {
+  const t = clock.getElapsedTime();
+  energyUniforms.uTime.value = t;
+
+  // Orb: slow spin + subtle breathing
+  core.rotation.y = t * 0.15;
+  core.rotation.x = Math.sin(t * 0.3) * 0.15;
+  const breathe = 1.0 + Math.sin(t * 1.4) * 0.012;
+  core.scale.setScalar(breathe);
+  aura.scale.setScalar(1.0 + Math.sin(t * 1.4 + 0.6) * 0.03);
+
+  // Orbiting key light → moving specular glints on the clearcoat
+  keyLight.position.set(Math.cos(t * 0.6) * 3.2, 1.6 + Math.sin(t * 0.9) * 0.8, Math.sin(t * 0.6) * 3.2);
+
+  // Armillary sigils
+  gyroPivotA.rotation.set(t * 0.35, t * 0.22, 0.4);
+  gyroPivotB.rotation.set(-0.3, -t * 0.28, t * 0.31);
+
+  // Back mandala always faces the camera, sitting behind the orb
+  camera.getWorldDirection(camDir);
+  backSigil.position.copy(camDir).multiplyScalar(1.8);
+  backSigil.quaternion.copy(camera.quaternion);
+
+  controls.update();
+  composer.render();
+}
+renderer.setAnimationLoop(animate);
+
+/* ------------------------------------------------------------------ *
+ * Resize
+ * ------------------------------------------------------------------ */
+window.addEventListener('resize', () => {
+  const w = window.innerWidth, h = window.innerHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+  composer.setSize(w, h);
+  emberUniforms.uPixelRatio.value = renderer.getPixelRatio();
+});
+</script>
+</body>
+</html>
