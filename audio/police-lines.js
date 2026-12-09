@@ -33,11 +33,14 @@ const SCRIPT = {
     'Copy that, Nightfang. Air support is on the way. Keep visual contact.',
     'All units, unit seven in pursuit. Clear the channel.',
     'Copy, McGregor. You are cleared. Use caution, the roads are wet.',
+    'All units, run code. Lights and sirens.',
+    'BOLO on a black sports car. All units, be on the lookout.',
   ]],
   'weasley.backup': ['radio', [
     'Backup is two minutes out, McGregor.',
     'Unit nine and unit twelve are responding to your location.',
     'Air support is overhead. They have eyes on the suspect.',
+    'Wolf pack, converge on unit seven.',
   ]],
   'weasley.roadblock': ['radio', [
     'Roadblock in place at the north end of the bridge.',
@@ -55,11 +58,13 @@ const SCRIPT = {
     'Copy, suspect lost. All units, set up a perimeter.',
     'Air support is searching the area. Hold your position.',
     'Last seen near the north end of the bridge. Keep looking.',
+    'Unable to locate. Keep the BOLO active.',
   ]],
   'weasley.clear': ['radio', [            // pursuit over
     'Nightfang, pursuit ended. Return to patrol.',
     'Copy, McGregor. Suspect in custody. Good work, unit seven.',
     'Good job, McGregor. Bring him in.',
+    'All units, reduce code. Pursuit is over.',
   ]],
   'weasley.check': ['radio', [            // status check
     'McGregor, this is Weasley. What is your location? Over.',
@@ -80,12 +85,14 @@ const SCRIPT = {
     'Unit four, the coffee is on you tonight. Over.',
     'Lightning has knocked out the street lights on the coast road. Be careful.',
     'All units, a red truck was reported stolen from the docks.',
+    'Unit four, code seven again? That is your third meal tonight.',
   ]],
   'weasley.ack': ['radio', [              // short replies
     'Copy that.',
     'Ten four, McGregor.',
     'Understood. Stand by.',
     'Roger, unit seven.',
+    'Ten four, seven.',
   ]],
 
   // ---------------- McGregor, officer, on the radio ----------------
@@ -98,6 +105,7 @@ const SCRIPT = {
     'Control, unit seven in pursuit of a black sports car!',
     'Weasley, I am in pursuit, heading north on the bridge!',
     'Suspect is not stopping. Starting pursuit!',
+    'Lighting up the black car. Unit seven in pursuit!',
   ]],
   'mcgregor.backup': ['radio', [
     'I need backup on the bridge, now!',
@@ -127,12 +135,14 @@ const SCRIPT = {
   'mcgregor.crash': ['radio', [
     'I have crashed! I am okay, but the car is damaged.',
     'Unit seven, I am off the road. Need assistance.',
+    'Seven is hit! Put a rush on the bus!',
   ]],
   'mcgregor.ack': ['radio', [
     'Copy, Weasley.',
     'Ten four.',
     'Roger that.',
     'Understood. On my way.',
+    'Ten four.',
   ]],
 
   // ---------------- McGregor on the roof loudspeaker ----------------
@@ -172,6 +182,60 @@ const SCRIPT = {
     'Nice work, McGregor. Your pakoras are waiting. Well, one of them.',
     'Chai is ready when you are back, hero.',
     'Unit four ate your pakora. I tried to stop him. I did not try very hard.',
+  ]],
+
+  // ---------------- bounty, busted, impound: said when the situation calls for it ----------------
+  'weasley.bounty': ['radio', [           // the bounty on the suspect goes up during a chase
+    'All units, the bounty on the black car just went up. Bring that driver in.',
+    'Be advised, there is now a bounty on this suspect. Do not let the car slip away.',
+    'The bounty on this driver keeps climbing. Every unit in the city wants it.',
+  ]],
+  'weasley.bountyhigh': ['radio', [       // a big bounty: units wrecked, a long chase
+    'This is the biggest bounty of the night. Box that car in!',
+    'The suspect is wrecking our cars. Command has doubled the bounty. Get that driver!',
+    'Bounty is through the roof. I want every unit on that black car, now!',
+  ]],
+  'mcgregor.bounty': ['radio', [          // McGregor wants that bounty
+    'Copy. That bounty is buying pakoras for the whole station.',
+    'Understood, Weasley. That bounty is mine.',
+    'Copy. Nobody touches my bounty.',
+  ]],
+  'speaker.giveup': ['speaker', [         // the suspect is boxed in, nearly busted
+    'Give it up! You are boxed in!',
+    'Nowhere to go! You are about to be busted!',
+    'Stop the car, or we impound it!',
+  ]],
+  'speaker.impound': ['speaker', [        // the suspect's car is badly damaged
+    'That car is going straight to the impound!',
+    'Keep driving like that and your car goes to the impound!',
+    'Pull over, or say goodbye to your car. The impound lot is waiting!',
+  ]],
+  'speaker.busted': ['speaker', [         // the moment of the bust
+    'You are busted!',
+    'Busted! Engine off, now!',
+    'That is it. You are busted!',
+    'End of the road, driver. You are busted!',
+  ]],
+  'mcgregor.busted': ['radio', [          // McGregor reports the bust
+    'Dispatch, suspect is busted. Black car secured.',
+    'We got the driver. Suspect busted and in custody.',
+    'Busted! Suspect in custody, no injuries.',
+    'Hook him and book him. Send the wagon.',
+  ]],
+  'weasley.impound': ['radio', [          // Weasley sends the car to the impound
+    'Copy, seven. Tow truck is on the way. That car goes to the impound.',
+    'Good work. The car goes to the impound, the driver goes to the station.',
+    'Copy that. Flag the vehicle for impound and bring the suspect in.',
+    'Ten four. Wagon is rolling, tow truck is on the way to the impound.',
+  ]],
+  'weasley.bird': ['radio', [             // the helicopter's searchlight finds the suspect
+    'Air unit has eyes on the suspect. All units, converge!',
+    'The bird has the black car in the light. Move in!',
+  ]],
+  'weasley.escaped': ['radio', [          // the suspect got away
+    'All units, we lost the suspect. The bounty stays open. We will find that car.',
+    'Suspect has escaped. The bounty is still on the board. Stand down for now.',
+    'The suspect skated. Keep the BOLO active, all units.',
   ]],
 
   // ---------------- patrol chit-chat: whole scenes, played in order ----------------

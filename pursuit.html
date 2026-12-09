@@ -64,6 +64,7 @@
   <div class="lbl"><span>CAR</span><span id="hpTxt">100%</span></div><div class="bar"><i id="hpBar"></i></div>
   <div class="lbl"><span id="copLbl">POLICE</span><span id="copTxt">—</span></div><div class="bar"><i id="copBar"></i></div>
   <div class="lbl" style="margin:-4px 0 8px"><span>POLICE</span><span id="units">—</span></div>
+  <div class="lbl" style="margin:-4px 0 8px"><span>BOUNTY</span><span id="bountyTxt" style="color:#ffd76a">$0</span></div>
   <div class="lbl"><span>BUSTED</span><span id="bustTxt"></span></div><div class="bar"><i id="bustBar" style="width:0"></i></div>
 </div>
 <div id="help">
@@ -179,6 +180,11 @@ const radio = (...keys) => { if (scannerOn) police.chat(...keys); };
 // ---------------- game state ----------------
 let phase = 'start';            // 'start' | 'run' | 'busted' | 'escaped'
 let bust = 0, escapeT = 0, chatterT = 10, shoutT = 4, shake = 0, nitroFov = 0, heat = 0;
+// bounty: grows the longer the chase and the more police cars you wreck or ram; the radio calls it out
+let bounty = 0, bountyTier = 0, giveupT = 0;
+const BOUNTY_TIERS = [2000, 6000, 12000, 20000];
+const fmtBounty = () => '$' + Math.round(bounty).toLocaleString('en-US');
+const addBounty = (n) => { if (phase === 'run') bounty += n; };
 
 function reset() {
   Object.assign(player, { x: 0, z: 0, heading: Math.PI / 2, vx: 0, vz: 0, yawRate: 0, health: 1, nitro: 1, disabled: false, gear: 0 });
@@ -191,7 +197,7 @@ function reset() {
   dispatch.reset();
   // engines back on after a bust (only once the sound is running; the start button starts it the first time)
   engine.node?.port.postMessage({ cmd: 'start' }); for (const u of units) u.sound.node?.port.postMessage({ cmd: 'start' }); heliSnd.setVolume(1.0);
-  bust = 0; escapeT = 0; chatterT = 10; shoutT = 4; heat = 0;
+  bust = 0; escapeT = 0; chatterT = 10; shoutT = 4; heat = 0; bounty = 0; bountyTier = 0; giveupT = 0;
   Object.assign(heli, { x: -260, z: -260, vx: 0, vz: 0, active: false }); heliSnd.stop(1);
   crackList.length = 0; crackAt = 0.78; drops.length = 0; showCracks();
   police.stop();
@@ -208,6 +214,7 @@ for (const u of units) {
   u.ai.onLost = () => { u.car.setBeacons('cruise'); u.sound.setSiren('off'); };
   u.ai.onWrecked = () => {
     u.car.setBeacons('off'); u.sound.setSiren('off');
+    addBounty(1500);
     if (u.name === '7') { police.interrupt(); radio('mcgregor.crash', 'weasley.crash'); }
     notice(`UNIT ${u.name} WRECKED`);
   };
@@ -355,6 +362,7 @@ function hit(res, who, dirX = 0, dirZ = 0) {
   hitFlash = Math.max(hitFlash, 0.25 + 0.6 * s);
   if (s > 0.45) { renderer.domElement.style.filter = `blur(${(2 + 3 * s).toFixed(1)}px)`; clearTimeout(blurT); blurT = setTimeout(() => (renderer.domElement.style.filter = ''), 90 + 120 * s); }
   if (s > 0.25 && camMode === 'cockpit') rainOnGlass(12 + 30 * s);   // water thrown up on the glass
+  if (who === 'cop') addBounty(Math.round(400 * s));      // ramming police cars raises the bounty
   if (who === 'cop' && s > 0.45 && !police.talking && Math.random() < 0.5) radio('mcgregor.update');
 }
 
@@ -433,12 +441,12 @@ function frame(dtIn, render = true) {
       bust = player.disabled ? 1 : Math.max(0, bust + (pinned ? dt / 3 : -dt / 2));
       if (bust >= 1) {
         phase = 'busted'; setStatus('BUSTED', 'busted');
-        showBig('BUSTED', '#ff3b2b', 'PRESS ENTER TO TRY AGAIN');
+        showBig('BUSTED', '#ff3b2b', `CAR IMPOUNDED · BOUNTY ${fmtBounty()} · PRESS ENTER TO TRY AGAIN`);
         cine.hit();
         for (const u of units) { u.sound.setSiren('off'); if (u.ai.state !== 'wrecked') u.car.setBeacons('strobe'); u.sound.stop(); }
         engine.stop();                            // all engines switched off: no more drone over the arrest
         heliSnd.setVolume(0.45);                  // the helicopter hangs back overhead
-        police.interrupt(); police.say('speaker.arrest'); radio('mcgregor.stopped', 'weasley.clear');
+        police.interrupt(); police.chat('speaker.busted', 'speaker.arrest'); radio('mcgregor.busted', 'weasley.impound');
       }
       // escaped: every unit lost you and they searched for 12 s (or every police car is wrecked)
       const allWrecked = !dispatch.alive.length;
@@ -446,20 +454,33 @@ function frame(dtIn, render = true) {
       if (heat > 0 && escapeT > (allWrecked ? 4 : 12)) {
         phase = 'escaped'; setStatus('ESCAPED', 'escaped');
         heli.active = false; heliSnd.stop(8);   // the helicopter gives up and flies off
-        showBig('ESCAPED', '#3ddc84', 'KEEP DRIVING, OR PRESS ENTER FOR A NEW RUN');
+        showBig('ESCAPED', '#3ddc84', `BOUNTY ${fmtBounty()} · KEEP DRIVING, OR PRESS ENTER FOR A NEW RUN`);
+        police.interrupt(); radio('weasley.escaped');
         cine.resolve();
         for (const u of units) if (u.ai.state !== 'wrecked') { u.car.setBeacons('cruise'); u.sound.setSiren('off'); u.ai.patrol(); }   // back to patrol
         setTimeout(() => { if (phase === 'escaped') $('big').style.display = 'none'; }, 3500);
       }
+      // boxed in and slowing: the loudspeaker tells you to give up
+      giveupT -= dt;
+      if (phase === 'run' && bust > 0.3 && giveupT < 0) { giveupT = rand(5, 8); shoutT = Math.max(shoutT, 4); police.say('speaker.giveup'); }
       // radio chatter and the loudspeaker during a chase
       if (dispatch.state === 'pursuit') {
+        bounty += dt * 40 * Math.min(3, heat);   // the bounty ticks up while they chase you
+        if (bountyTier < BOUNTY_TIERS.length && bounty >= BOUNTY_TIERS[bountyTier] && !police.talking) {
+          radio(bountyTier === 0 || dispatch.alive.length === units.length ? 'weasley.bounty' : 'weasley.bountyhigh', 'mcgregor.bounty');
+          bountyTier++; chatterT = Math.max(chatterT, 10);
+          notice(`BOUNTY RAISED · ${fmtBounty()}`);
+        }
         chatterT -= dt; shoutT -= dt;
         if (chatterT < 0 && !police.talking) {
           chatterT = rand(12, 20);
           const ex = [['mcgregor.update', 'weasley.ack'], ['weasley.update', 'mcgregor.ack'], ['mcgregor.backup', 'weasley.backup'], ['weasley.roadblock', 'mcgregor.ack']];
           radio(...ex[Math.floor(Math.random() * ex.length)]);
         }
-        if (shoutT < 0 && dist < 40) { shoutT = rand(6, 10); police.say(player.speed < 10 ? 'speaker.arrest' : 'speaker.pullover'); }
+        if (shoutT < 0 && dist < 40) {
+          shoutT = rand(6, 10);
+          police.say(player.health < 0.45 && Math.random() < 0.6 ? 'speaker.impound' : player.speed < 10 ? 'speaker.arrest' : 'speaker.pullover');
+        }
       }
     }
     if (phase === 'escaped' && dispatch.state === 'pursuit') { phase = 'run'; $('big').style.display = 'none'; }
@@ -588,7 +609,7 @@ function frame(dtIn, render = true) {
       dispatch.lastSeen = { x: player.x, z: player.z }; escapeT = 0;
       for (const u of units) if (u.ai.state === 'search' || u.ai.state === 'respond') u.ai.respond(player.x, player.z);
     }
-    if (lit && !heli.wasLocked && searching && !police.talking && Math.random() < 0.5) radio('weasley.update');
+    if (lit && !heli.wasLocked && searching && !police.talking && Math.random() < 0.5) radio('weasley.bird');
     heli.wasLocked = lit;
     // sound from where it is
     const hd = Math.hypot(heli.x - camera.position.x, heli.y - camera.position.y, heli.z - camera.position.z);
@@ -612,6 +633,7 @@ function frame(dtIn, render = true) {
   }
   drawRadar();
   $('bustBar').style.width = `${bust * 100}%`;
+  $('bountyTxt').textContent = fmtBounty();
 
   if (render) renderer.render(scene, camera);
 }
