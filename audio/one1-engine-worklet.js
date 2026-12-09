@@ -11,6 +11,7 @@
 // Firing frequency of a flat-plane V8 = rpm / 60 × 4 (one event every 90° crank).
 //
 // Messages in:  {cmd:'start'|'stop'}, {throttle:0..1}, {pops:0..1}, {script:[[t, action], ...]}
+//               (action: throttle number, 'start'/'stop', or a message object such as {rpmTarget})
 //               {rpmTarget:number|null}  (drive mode: rpm comes from the game's wheels/gearbox)
 // Messages out: {rpm, boost, state} at ~43 Hz, {pop:amp, bang:bool} on every exhaust pop.
 
@@ -124,7 +125,7 @@ class One1Engine extends AudioWorkletProcessor {
   physics(dt) {
     while (this.script.length && this.script[0][0] <= currentTime) {
       const a = this.script.shift()[1];
-      if (typeof a === 'number') this.thTarget = a; else this.onMsg({ cmd: a });
+      if (typeof a === 'number') this.thTarget = a; else if (typeof a === 'object') this.onMsg(a); else this.onMsg({ cmd: a });
     }
     this.tState += dt;
     this.thPrev = this.th;
@@ -210,12 +211,14 @@ class One1Engine extends AudioWorkletProcessor {
 
   pop(a, bang) {
     this.popsActive.push({ t: 0, tau: bang ? 0.014 : 0.0035 + 0.003 * this.rand(), a: bang ? a * 2.4 : a, bang });
-    this.port.postMessage({ pop: a, bang });
+    this.port.postMessage({ pop: a, bang, t: currentTime });
   }
 
   process(_, outputs) {
     const out = outputs[0][0];
     if (!out) return true;
+    // stems mode (3 outputs, used by the trailer renderer): engine | pops | turbo, each saturated on its own
+    const outP = outputs.length >= 3 ? outputs[1][0] : null, outT = outP ? outputs[2][0] : null;
     const sr = this.sr, dt = 1 / sr, n = out.length;
     this.physics(n / sr);
 
@@ -277,6 +280,7 @@ class One1Engine extends AudioWorkletProcessor {
         const gate = Math.sin(TAU * (22 * ft - 8 * ft * ft)) > 0 ? 1 : 0.25;
         s += this.flut.run(noise) * 0.28 * this.flutter * Math.exp(-ft / 0.22) * gate;
       }
+      const sTurbo = s;
 
       // starter motor: 341 Hz gear whine with compression load wobble
       if (starter) {
@@ -297,7 +301,15 @@ class One1Engine extends AudioWorkletProcessor {
         pp += p.a * (noise * e + 1.6 * click);
         p.t += dt;
       }
-      s += 3.2 * this.popLo.run(pp) + 1.4 * this.popMid.run(pp) + 0.18 * this.popHi.run(pp);
+      const sPop = 3.2 * this.popLo.run(pp) + 1.4 * this.popMid.run(pp) + 0.18 * this.popHi.run(pp);
+      s += sPop;
+      if (outP) {
+        const e = this.dc.run(eng * (0.5 + 0.15 * cold)) + (s - sTurbo - sPop);
+        out[i] = Math.tanh(e * 1.4) / 1.4 * 0.85;
+        outP[i] = Math.tanh(sPop * 1.4) / 1.4 * 0.85;
+        outT[i] = Math.tanh(sTurbo * 1.4) / 1.4 * 0.85;
+        continue;
+      }
 
       let y = this.dc.run(eng * (0.5 + 0.15 * cold)) + s;
       // gentle saturation (exhaust/mic compression)
@@ -311,7 +323,7 @@ class One1Engine extends AudioWorkletProcessor {
 
     if (++this.reportCount >= 8) {
       this.reportCount = 0;
-      this.port.postMessage({ rpm: this.rpm, boost: this.boost, state: this.state, cut: this.cut });
+      this.port.postMessage({ rpm: this.rpm, boost: this.boost, state: this.state, cut: this.cut, t: currentTime });
     }
     return true;
   }

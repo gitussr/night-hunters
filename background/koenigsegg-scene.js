@@ -330,12 +330,13 @@ export function buildStormScene(renderer, scene, camera) {
   }
 
   const L = { next: 2.5, t: -1, pulses: [], bolt: false, dist: 0 };
-  const api = { onThunder: null, flash: 0, strike };
-  function strike(forceBolt, azimuth) {
+  // auto = false: no random strikes (a director calls strike() itself); dist in metres (default random)
+  const api = { onThunder: null, flash: 0, strike, auto: true, lamps, realLamps, hemi, uniforms: U };
+  function strike(forceBolt, azimuth, dist) {
     const az = azimuth ?? Math.random() * Math.PI * 2;
     const dir = new THREE.Vector3(Math.cos(az), 0, Math.sin(az));
     L.bolt = forceBolt || Math.random() < 0.7;
-    L.dist = 180 + Math.random() * 420;
+    L.dist = dist ?? 180 + Math.random() * 420;
     L.t = 0;
     L.pulses = [[0, 1]]; let tt = 0;
     for (let k = 0, n = 1 + Math.floor(Math.random() * 4); k < n; k++) { tt += 0.06 + Math.random() * 0.16; L.pulses.push([tt, 0.45 + Math.random() * 0.6]); }
@@ -352,7 +353,7 @@ export function buildStormScene(renderer, scene, camera) {
     U.uTime.value += dt;
     // lightning schedule: frequent strikes and cloud flashes
     L.next -= dt;
-    if (L.next <= 0) { strike(); L.next = 3 + Math.random() * 6.5; }
+    if (api.auto && L.next <= 0) { strike(); L.next = 3 + Math.random() * 6.5; }
     let f = 0;
     if (L.t >= 0) {
       L.t += dt;

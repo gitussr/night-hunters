@@ -1,0 +1,6 @@
+# render intermediates (rebuilt by tools/audio.mjs and tools/render.mjs)
+build/
+scratch/
+perf.png
+# the finished film is 356 MB: too big for git (GitHub rejects files over 100 MB)
+output/*.mp4
