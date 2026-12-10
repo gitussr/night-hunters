@@ -222,10 +222,15 @@ const CSS = `
 .cr-name { margin: 8px 0 4px; font-style: italic; font-weight: 900; font-stretch: 112%; font-size: clamp(44px, 5.6vw, 84px); line-height: 0.92; letter-spacing: 0.01em;
   opacity: 0; transform: scale(1.9) skewX(-8deg); filter: blur(10px); transform-origin: 0% 60%; white-space: nowrap; }
 .cr-name span { display: inline-block; padding-right: 0.08em; }
-.cr-steel { background: linear-gradient(180deg, #fbfcff 0%, #c9ced8 22%, #7d8491 46%, #3c4048 50%, #9aa1ad 56%, #e4e8ef 78%, #8b919c 100%);
+.cr-steel { --base: linear-gradient(180deg, #ffffff 0%, #eef1f5 18%, #cfd5de 42%, #a7afbc 66%, #8a93a1 84%, #b9c0cb 100%);
+  background-image: linear-gradient(105deg, transparent 38%, rgba(255,255,255,0.85) 50%, transparent 62%), var(--base);
+  background-size: 260% 100%, 100% 100%; background-repeat: no-repeat; background-position: 160% 0, 0 0;
   -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 2px 0 rgba(0,0,0,0.85)) drop-shadow(0 0 16px rgba(150,170,210,0.3)); }
-.cr-hot { background-image: linear-gradient(180deg, #ffe9e6 0%, #ff8f84 22%, #c8141a 46%, #5a0508 50%, #e0302c 56%, #ffb2a8 78%, #b3181c 100%);
+.cr-hot { --base: linear-gradient(180deg, #ffe2dd 0%, #ffaaa0 16%, #ff5a4c 40%, #e0141c 64%, #a80d13 86%, #c8262a 100%);
   filter: drop-shadow(0 2px 0 rgba(0,0,0,0.85)) drop-shadow(0 0 18px color-mix(in srgb, var(--accent) 60%, transparent)); }
+.cr-root.cr-titled .cr-steel { animation: cr-sheen 4.4s cubic-bezier(.45,0,.25,1) 0.5s infinite; }
+.cr-root.cr-titled .cr-hot { animation-delay: 0.68s; }
+@keyframes cr-sheen { 0% { background-position: 160% 0, 0 0; } 45%, 100% { background-position: -60% 0, 0 0; } }
 .cr-root.cr-titled .cr-name { opacity: 1; transform: none; filter: none; transition: transform 0.2s cubic-bezier(.3,1.5,.5,1), opacity 0.08s, filter 0.18s; }
 .cr-root.cr-titled .cr-num { opacity: 1; transform: none; }
 .cr-rule { height: 2px; margin: 12px 0 10px; background: linear-gradient(90deg, var(--accent), rgba(255,255,255,0.25) 40%, transparent); transform: scaleX(0); transform-origin: 0 50%; transition: transform 0.5s cubic-bezier(.2,.8,.2,1); }
@@ -239,8 +244,20 @@ const CSS = `
 .cr-stat .v { font-weight: 800; font-style: italic; font-size: 17px; font-stretch: 112%; color: #fff; text-align: right; font-variant-numeric: tabular-nums; }
 .cr-bar { position: relative; height: 9px; transform: skewX(-24deg); background: rgba(255,255,255,0.07); overflow: hidden; }
 .cr-bar::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 2px), #05070a calc(10% - 2px) 10%); }
-.cr-bar i { position: absolute; inset: 0 auto 0 0; width: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 70%, #000), var(--accent) 60%, #ff8a7a);
-  box-shadow: 0 0 12px var(--accent); transition: width 0.55s cubic-bezier(.2,.8,.2,1); }
+.cr-bar i { --pulse: 0; position: absolute; inset: 0 auto 0 0; width: 0; overflow: hidden;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 70%, #000), var(--accent) 60%, #ff8a7a);
+  box-shadow: 0 0 calc(10px + 14px * var(--pulse)) var(--accent); filter: brightness(calc(1 + 0.35 * var(--pulse)));
+  transition: width 0.55s cubic-bezier(.2,.8,.2,1); }
+.cr-stat.live .cr-bar i { transition: none; }
+/* a light running along each bar, and a hot tip at its end */
+.cr-bar i::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 35%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.6), transparent); transform: translateX(-110%); }
+.cr-stat.live .cr-bar i::before { animation: cr-run 1.9s cubic-bezier(.5,0,.3,1) var(--d, 0s) infinite; }
+@keyframes cr-run { 0% { transform: translateX(-110%); } 60%, 100% { transform: translateX(300%); } }
+.cr-bar i::after { content: ""; position: absolute; top: 0; bottom: 0; right: 0; width: 3px; background: #fff; box-shadow: 0 0 8px #fff; opacity: 0.5; }
+.cr-stat.live .cr-bar i::after { animation: cr-tip 0.5s steps(2) infinite; }
+@keyframes cr-tip { 50% { opacity: 1; } }
+.cr-stat.live .v { text-shadow: 0 0 calc(12px * var(--pulse)) var(--accent); }
 
 @media (max-width: 860px) {
   .cr-root { flex-direction: column; gap: 22px; padding: 18px; }
@@ -384,7 +401,7 @@ export class CharacterReveal {
     r.classList.remove('cr-playing', 'cr-framed', 'cr-titled', 'cr-lit', 'cr-shake');
     this._snap(() => r.classList.add('cr-cine'));
     this.el.kicker.textContent = ''; this.el.team.textContent = '';
-    for (const s of this.el.stats) { s.row.classList.remove('on'); s.bar.style.width = '0'; s.val.textContent = '0'; s.start = null; }
+    for (const s of this.el.stats) { s.row.classList.remove('on', 'live'); s.bar.style.width = '0'; s.val.textContent = '0'; s.start = null; }
     for (const cap of this.el.caps) cap.className = 'cr-cap';
     this._setUniforms(0);
   }
@@ -455,11 +472,30 @@ export class CharacterReveal {
         if (!this._skipping) this._tick(i);
       }));
       this._cue('done', T.done, () => { this.state = 'idle'; this.onDone?.(this.c); });
-      for (const s of this.el.stats) if (s.start != null) s.val.textContent = Math.round(s.value * (this._skipping ? 1 : easeOut((t - s.start) / 0.55)));
+      this._animateStats(t);
     }
     this._runScrambles();
     this._setUniforms(t);
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Stat bars: count up while they fill, then stay alive like a gauge (wobble, beat pulse). */
+  _animateStats(t) {
+    const T = this._T, after = t - T.title;
+    const beat = after > 0 ? Math.exp(-(after % T.beat) * 7) : 0;
+    this.el.stats.forEach((s, i) => {
+      if (s.start == null) return;
+      const k = this._skipping ? 1 : easeOut((t - s.start) / 0.55);
+      if (k < 1) { s.val.textContent = Math.round(s.value * k); return; }
+      if (!s.row.classList.contains('live')) { s.row.classList.add('live'); s.row.style.setProperty('--d', `${(i * 0.22).toFixed(2)}s`); }
+      const c = this._clock;
+      const wob = 1.8 * Math.sin(c * 1.3 + i * 1.9) + 0.9 * Math.sin(c * 3.7 + i * 0.7) + 2.2 * beat;
+      const v = Math.max(0, Math.min(100, s.value + wob));
+      s.bar.style.width = v.toFixed(2) + '%';
+      s.bar.style.setProperty('--pulse', beat.toFixed(3));
+      s.row.style.setProperty('--pulse', beat.toFixed(3));
+      s.val.textContent = Math.round(v);
+    });
   }
 
   _cue(name, at, fn) {
