@@ -17,6 +17,7 @@ Three self-contained ES modules (three.js r170 + Web Audio). Copy the folders in
 | Crash effects (spark streaks, flash, grinding smoke) | `car/impact-fx.js` | `import { ImpactFX } from './car/impact-fx.js'` |
 | Oil refinery level (concrete pads, asphalt roads, tanks, columns, pipe racks, flare, rain) | `background/refinery.js` | `import { buildRefinery } from './background/refinery.js'` |
 | Storm ambience (wind, surf, thunder, rain) | `audio/audio-bus.js`, `audio/storm-ambience.js` | `import { StormAmbience } from './audio/storm-ambience.js'` |
+| Character profile reveal (animated driver card, name, stats, theme music) | `character/`, `audio/audio-bus.js`, `audio/cinematic.js` | `import { CharacterReveal } from './character/character-reveal.js'` |
 
 `background/koenigsegg-scene.js` is the bridge level from `koenigsegg.html`. It is not needed by the modules above.
 
@@ -143,9 +144,21 @@ car.update(dt);
 
 - `impact(0..1)` (crunch, thump, metal ring, glass on big hits), `screech(0..1)` every frame, `nitro(on)`.
 
+## CharacterReveal (`character/character-reveal.js`)
+
+- `new CharacterReveal(container, { character: 'vera-aloe', bus })` fills `container` with the profile screen: an animated card (a WebGL canvas showing the character's pose sheet) and the profile beside it (name in steel, team // role, stat bars). Below 860 px wide the profile goes under the card.
+- `await reveal.ready`, then `play()` from a click or key (browsers block the music before one). `skip()` jumps to the finished card, `reset()` blanks it, `stop(fade)` fades the music, `setVolume(v)`, `setCharacter(id)` (returns a promise), `dispose()`.
+- `state`: `'loading' | 'ready' | 'playing' | 'idle'`. Callbacks `onTitle(c)`, `onDone(c)`, `onEvent(name, c)` (`framed`, `kicker`, `title`, `team`, `stat0`.., `done`).
+- The reveal is cut like a film trailer, on the theme music. It opens big in the middle of the screen, letterboxed (2.39:1) with a film grade: a glitch dissolve into a slow push-in on her left profile ("TURBOBREAK RACING PRESENTS"), a flash cut to her right profile with a lens-flare streak ("NO COP HAS EVER CAUGHT HER"), a whip pan into an extreme close-up of her face that pulls back fast, then the hero cut. On the hero cut (the music's third bar, `Cinematic` riser into a hit) the letterbox opens and the picture glides into the card. A beat later the name slams in (flash, shake), then the team line and each stat bar follow on the off-beats, with a tick each. Afterwards the card loops the idle poses, pulses on every beat and glitches briefly every two bars. The card leans towards the pointer (`tilt: false` turns that off).
+- Each shot plays a run of poses from one angle while a virtual camera pushes, pulls or tracks across the frame. The camera and effects move on every screen refresh (60 fps); the 20 drawings per angle are held and quickly cross-faded into the next (`blend`), because they don't line up exactly.
+- Options: `{ character, bus, sound: true, autoUpdate: true, tilt: true, fonts: true, loopMusic: true, cinemaScale: 1.6 }`. `cinemaScale`: how much bigger than the card the opening plays (it is kept inside the container). `bus` left out = it makes its own `AudioBus`. `autoUpdate: false` = call `update(dt)` from your loop. `fonts` loads Saira from Google Fonts.
+- Characters are in `character/roster.js`: names, number, team, role, accent colour, stats (0..100), the atlas (`cols`, `rows`, `sequences` = first frame of each angle), the `shots` (angle, frame range, camera start/end, cut type), `captions`, the `idle` range, and the music (`bgm`, `title` = time of the hero cut in seconds, `beat` = one beat). The profile timing comes from `title` and `beat`.
+- A pose sheet straight from an image generator (frames in a grid with dark gutters and frame numbers in the corners) is packed with `python tools/pack-character-sheet.py front.png left.png right.png character/<id>/sheet.jpg --cols 5 --rows 4 --erase-labels`: it cuts the frames to one size, removes the gutters, paints out the numbers and stacks the angles into one atlas.
+
 ## Examples
 
 - `pursuit.html`: **the game**. You drive the getaway car and three NIGHTFANG police units hunt you as a team (unit 7 waits near the start; units 9 and 12 patrol and are radioed in as backup). A radar shows units within 150 m. They chase you through an oil refinery at night in a rainstorm. Each siren comes from where its car is, with Doppler. The police radio plays on your scanner, McGregor shouts from unit 7's loudspeaker as it closes in, and there's ramming, sparks and smoke. You get BUSTED if wrecked or pinned by any unit for 3 s, and ESCAPED once every unit has lost you long enough or all three are wrecked. `window.__game.tick(dt, n)` steps it by hand for testing.
 
+- `examples/character-reveal.html`: Vera Aloe's driver profile. Click to reveal; R replays, S skips, M turns the music on and off.
 - `koenigsegg.html`: the original showroom on the storm bridge, now built from these modules.
 - `examples/drive-demo.html`: a different level (an empty car park, no bridge or sea) with a drivable car, gearbox-driven engine sound and auto-thunder. W/S gas and brake, A/D steer, E engine.

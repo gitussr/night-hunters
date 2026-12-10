@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TURBOBREAK — Driver Profile</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Saira:ital,wdth,wght@0,50..125,100..900;1,50..125,100..900&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; background: #04060a; overflow: hidden; font-family: "Saira", system-ui, sans-serif; color: #cfd6e4; }
+  body::before { content: ""; position: fixed; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse 60% 50% at 38% 50%, rgba(224,20,28,0.10), transparent 70%),
+                repeating-linear-gradient(115deg, rgba(255,255,255,0.018) 0 1px, transparent 1px 22px); }
+  #profile { position: fixed; inset: 0; }
+  #help { position: fixed; left: 18px; bottom: 16px; font-size: 11px; font-weight: 600; font-stretch: 110%; letter-spacing: 0.16em; color: rgba(200,210,235,0.55); }
+  #help kbd { font: inherit; color: #dfe6ff; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.16); padding: 0 6px; border-radius: 3px; }
+  #start { position: fixed; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px;
+    background: rgba(2,3,6,0.88); cursor: pointer; transition: opacity 0.3s; }
+  #start b { font-size: 13px; font-weight: 600; font-stretch: 120%; letter-spacing: 0.5em; color: #e0141c; }
+  #start span { font-size: 40px; font-weight: 900; font-style: italic; font-stretch: 115%; letter-spacing: 0.04em; color: #f2f5fa; }
+  #start.gone { opacity: 0; pointer-events: none; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="profile"></div>
+<div id="help"><kbd>R</kbd> REPLAY · <kbd>S</kbd> SKIP · <kbd>M</kbd> MUSIC ON/OFF</div>
+<div id="start"><b>INCOMING DRIVER FILE</b><span>CLICK TO REVEAL</span></div>
+
+<script type="module">
+import { AudioBus } from '../audio/audio-bus.js';
+import { CharacterReveal } from '../character/character-reveal.js';
+
+const bus = new AudioBus();
+const reveal = new CharacterReveal(document.getElementById('profile'), { character: 'vera-aloe', bus });
+reveal.onDone = (c) => console.log('[reveal] done', c.id);
+window.__reveal = reveal;
+await reveal.ready;
+window.ready = true;
+
+const start = document.getElementById('start');
+start.addEventListener('click', () => { start.classList.add('gone'); reveal.play(); }, { once: true });
+
+let muted = false;
+addEventListener('keydown', (e) => {
+  if (!start.classList.contains('gone')) { start.click(); return; }
+  if (e.code === 'KeyR') reveal.play();
+  if (e.code === 'KeyS') reveal.skip();
+  if (e.code === 'KeyM') { muted = !muted; reveal.setVolume(muted ? 0 : 1); }
+});
+</script>
+</body>
+</html>
